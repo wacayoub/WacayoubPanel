@@ -287,6 +287,33 @@ def home_background(w=1920, h=1080):
     return Image.alpha_composite(im, lay).convert("RGB")
 
 
+def speed_background(w=1920, h=1080):
+    from PIL import ImageFont
+    im = gradient(w, h, "#070B14", "#0B1424")
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(glow)
+    d.ellipse([-300, -420, 900, 420], fill=(47, 140, 255, 60))
+    d.ellipse([1300, 650, 2300, 1450], fill=(124, 92, 255, 45))
+    im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(160)))
+    lay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    for i, accent in enumerate(((245, 158, 11), (34, 197, 94), (59, 130, 246))):
+        x = 48 + i * 621
+        d.rounded_rectangle([x, 240, x + 582, 600], 24, fill=(15, 23, 42, 170), outline=(148, 163, 184, 55), width=1)
+        d.rounded_rectangle([x + 231, 276, x + 351, 284], 4, fill=accent + (255,))
+    ft = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 45)
+    fk = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 25)
+    lay.alpha_composite(logo(66), (48, 36))
+    d.text((132, 40), "Speed test", font=ft, fill=(241, 245, 249, 255))
+    x = 60
+    for col, lab in (("#EF4444", "Fermer"), ("#22C55E", "Recommencer"), ("#F59E0B", "Comparer les DNS"), ("#3B82F6", "Changer de DNS")):
+        lay.alpha_composite(key_dot(col), (x, 1010))
+        d.text((x + 38, 1023), lab, font=fk, fill=(226, 232, 240, 255), anchor="lm")
+        x += 330
+    d.text((1860, 1023), "Serveurs de test : Cloudflare", font=fk, fill=(148, 163, 184, 255), anchor="rm")
+    return Image.alpha_composite(im, lay).convert("RGB")
+
+
 def home_bar(size, col):
     w, h = size
     r, g, b = HOME_COLORS[col]
@@ -310,7 +337,7 @@ def key_dot(color, size=26):
     return im.resize((size, size), Image.LANCZOS)
 
 
-def ring(pct, size=104, width=10):
+def ring(pct, size=104, width=10, good_high=False):
     """Circular gauge frame for pct (0..100); colour follows the load."""
     ss = 4
     S = size * ss
@@ -319,7 +346,9 @@ def ring(pct, size=104, width=10):
     pad = width * ss // 2 + ss
     box = [pad, pad, S - pad, S - pad]
     d.ellipse(box, outline=(255, 255, 255, 34), width=width * ss)
-    if pct >= 85:
+    if good_high:  # WiFi signal: the higher the better
+        c1, c2 = (("#4ADE80", "#16A34A") if pct >= 65 else ("#FACC15", "#F59E0B") if pct >= 45 else ("#F97316", "#EF4444"))
+    elif pct >= 85:
         c1, c2 = "#F97316", "#EF4444"
     elif pct >= 60:
         c1, c2 = "#FACC15", "#F59E0B"
@@ -417,6 +446,8 @@ def main():
     logo(64).save(os.path.join(OUT, "logo.png"), optimize=True)
     for p in range(0, 101, 5):
         ring(p).save(os.path.join(OUT, "ring-%03d.png" % p), optimize=True)
+        ring(p, good_high=True).save(os.path.join(OUT, "wring-%03d.png" % p), optimize=True)
+    speed_background().save(os.path.join(OUT, "bg-speed.jpg"), quality=88, optimize=True)
     # plugin browser icon (220x132) in the same style
     pb = Image.new("RGBA", (220, 132), (0, 0, 0, 0))
     pb.alpha_composite(bar(220, 132, "#0B1B3A", "#1E1B4B", 22, 255))

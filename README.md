@@ -6,7 +6,7 @@ par catégorie, depuis la télécommande — dans l'esprit d'Emil's panel / AJPa
 ## Installation sur le récepteur
 
 ```sh
-wget -O /tmp/wp.ipk https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.5.3_all.ipk
+wget -O /tmp/wp.ipk https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.6.0_all.ipk
 opkg install /tmp/wp.ipk && init 4; sleep 2; init 3
 ```
 
@@ -283,3 +283,10 @@ ont plus d'un jour, ou avec la touche Jaune. « Tout mettre à jour » (Bleu) ne
 2. `python tools/scan.py packages/*.ipk` (secrets, identifiants IPTV, marqueurs de malware).
 3. `python tools/build_feed.py` (reconstruit le panel et `feed/index.json`).
 4. `gh release upload packages packages/<fichier>.ipk` puis commit + push de `feed/index.json`.
+
+## Signal WiFi et Speed test (v2.6.0)
+- L'accueil montre le signal WiFi (pourcentage, dBm, nom du réseau, bande). Le récepteur branché par câble l'indique.
+- Speed test : touche **0** sur l'accueil, ou Mon récepteur → Speed test. Ping, réception, envoi, verdict pour l'IPTV
+  et les derniers résultats. Il utilise les serveurs de test de Cloudflare (`speed.cloudflare.com`) et n'envoie que des données de remplissage.
+- Dans le Speed test : JAUNE compare les DNS (Box, Cloudflare, Google, Quad9, OpenDNS, AdGuard), BLEU change de DNS puis remesure.
+  Chaque résultat garde le DNS utilisé.

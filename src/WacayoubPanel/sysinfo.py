@@ -131,6 +131,57 @@ def network():
     return out
 
 
+def wifi_iface():
+    """Name of the WiFi interface that is up, '' if the receiver is not on WiFi."""
+    try:
+        names = sorted(os.listdir("/sys/class/net"))
+    except OSError:
+        return ""
+    wireless = _read("/proc/net/wireless")
+    for iface in names:
+        if not re.match(r"^[\w.-]+$", iface):
+            continue
+        if os.path.isdir("/sys/class/net/%s/wireless" % iface) or re.search(r"^\s*%s:" % re.escape(iface), wireless, re.M):
+            if _read("/sys/class/net/%s/operstate" % iface) in ("up", "unknown", "dormant"):
+                return iface
+    return ""
+
+
+def wifi_command(iface):
+    return "iw dev %s link 2>/dev/null; cat /proc/net/wireless 2>/dev/null" % iface
+
+
+def parse_wifi(text, iface):
+    """{"pct", "dbm", "ssid", "ghz", "word"} from wifi_command() output, None when not connected.
+    pct comes from the dBm level given by 'iw'; without it, from the driver's link quality."""
+    if not text or "Not connected" in text:
+        return None
+    out = {"pct": None, "dbm": None, "ssid": "", "ghz": ""}
+    m = re.search(r"signal:\s*(-\d+)\s*dBm", text)
+    if m:
+        out["dbm"] = int(m.group(1))
+        out["pct"] = max(0, min(100, 2 * (out["dbm"] + 100)))
+    else:
+        m = re.search(r"^\s*%s:\s*\S+\s+(\d+)\." % re.escape(iface), text, re.M)
+        if not m or not int(m.group(1)):
+            return None
+        out["pct"] = max(0, min(100, int(m.group(1))))
+    m = re.search(r"SSID:\s*(.+)", text)
+    if m:
+        raw = m.group(1).strip()
+        try:  # iw writes non ASCII bytes as \xNN
+            raw = re.sub(r"\\x([0-9a-fA-F]{2})", lambda x: chr(int(x.group(1), 16)), raw).encode("latin-1").decode("utf-8")
+        except (UnicodeError, ValueError):
+            pass
+        out["ssid"] = raw[:32]
+    m = re.search(r"freq:\s*(\d+)", text)
+    if m:
+        out["ghz"] = "5 GHz" if int(m.group(1)) > 4000 else "2,4 GHz"
+    p = out["pct"]
+    out["word"] = u"excellent" if p >= 85 else u"bon" if p >= 65 else u"faible" if p >= 45 else u"très faible"
+    return out
+
+
 def gateway():
     for line in _read("/proc/net/route").splitlines()[1:]:
         p = line.split()

@@ -37,7 +37,7 @@ from . import sysinfo as S
 from . import docteur as D
 from . import garde as G
 
-VERSION = "2.5.3"
+VERSION = "2.6.0"
 PANEL_PKG = "enigma2-plugin-extensions-wacayoubpanel"
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG = os.path.join(PLUGIN_DIR, "img")
@@ -151,7 +151,7 @@ def item_tile(it):
     if it.get("type") == RECV:
         return pix("t-r-%s.png" % it.get("tile")) or pix("t-recv.png")
     if it.get("type") == DOCTOR:
-        return pix("t-p2p.png" if it.get("id") == "p2p" else "t-doctor.png")
+        return pix({"p2p": "t-p2p.png", "speed": "t-r-net.png"}.get(it.get("id"), "t-doctor.png"))
     g = F.group_of(it)
     if g and it.get("type") in ("opkg", "ext") and pix("t-%s.png" % g):
         return pix("t-%s.png" % g)
@@ -577,7 +577,12 @@ class WacayoubPanel(Screen):
                    "description": u"Copie les chaînes, l'IPTV et la softcam d'un récepteur à l'autre sur le même réseau, "
                                   u"avec un code à 8 chiffres. Ce qui est remplacé est gardé (annulable).\nOK : ouvrir",
                    "packages": []}
-            return [p2p] + self._recv_rows()
+            speed = {"id": "speed", "type": DOCTOR, "category": RECV, "name": u"Speed test (débit Internet)",
+                     "summary": u"Mesure le ping, la réception, l'envoi et le signal WiFi",
+                     "description": u"Teste la connexion Internet du récepteur avec les serveurs de test de Cloudflare "
+                                    u"(environ 30 secondes) et dit si elle suffit pour l'IPTV.\nOK : ouvrir",
+                     "packages": []}
+            return [speed, p2p] + self._recv_rows()
         if cat_id == "fix":
             doc = {"id": "doctor", "type": DOCTOR, "category": "fix", "name": u"Fixo (réparation intelligente)",
                    "summary": u"Analyse les plantages et propose la réparation (feeds et règles en ligne)",
@@ -851,7 +856,7 @@ class WacayoubPanel(Screen):
         if it.get("type") == RECV:
             return
         if it.get("type") == DOCTOR:
-            return self.session.open(WacayoubP2P if it.get("id") == "p2p" else WacayoubDoctor)
+            return self.session.open({"p2p": WacayoubP2P, "speed": WacayoubSpeed}.get(it.get("id"), WacayoubDoctor))
         if it.get("type") == FEEDSRC:
             self.src_filter = it["src"]
             self._refresh_all()
@@ -1025,7 +1030,7 @@ class WacayoubPanel(Screen):
             if it.get("type") in (RECV, FEEDSRC):
                 return
             if it.get("type") == DOCTOR:
-                return self.session.open(WacayoubP2P if it.get("id") == "p2p" else WacayoubDoctor)
+                return self.session.open({"p2p": WacayoubP2P, "speed": WacayoubSpeed}.get(it.get("id"), WacayoubDoctor))
             if it.get("type") == LAUNCH:
                 return self._launch(it)
             if it.get("type") == "image":
@@ -1304,12 +1309,16 @@ class WacayoubHome(Screen):
         self.timer.callback.append(self._tick)
         self.slow = eTimer()
         self.slow.callback.append(self._slow_checks)
-        for k in ("clock", "sub", "hello", "line2", "line3"):
+        self.wifi_console = AsyncConsole()
+        self.wifi_iface = ""
+        self.wifi_busy = False
+        self.ticks = 0
+        for k in ("clock", "sub", "hello", "line2", "line3", "line4"):
             self[k] = Label("")
-        for k in ("temp", "cpu", "ram", "disk"):
+        for k in ("temp", "cpu", "ram", "disk", "wifi"):
             self["ring_" + k] = Pixmap()
             self["pct_" + k] = Label("")
-            self["lab_" + k] = Label({"temp": u"Température", "cpu": "CPU", "ram": "RAM", "disk": "Stockage"}[k])
+            self["lab_" + k] = Label({"temp": u"Température", "cpu": "CPU", "ram": "RAM", "disk": "Stockage", "wifi": "WiFi"}[k])
         for i in range(2):
             self["a%d_bg" % i] = Pixmap()
             self["a%d" % i] = Label("")
@@ -1318,7 +1327,8 @@ class WacayoubHome(Screen):
             self["s%d" % i] = Label("")
         self["sel_tile"] = Pixmap()
         self["sel_alert"] = Pixmap()
-        self["actions"] = ActionMap(["OkCancelActions", "ColorActions", "DirectionActions", "MenuActions"], {
+        self["actions"] = ActionMap(["OkCancelActions", "ColorActions", "DirectionActions", "MenuActions", "NumberActions"], {
+            "0": self.keySpeed,
             "ok": self.keyOk, "cancel": self.close, "red": self.keyRed, "green": self.keyGreen,
             "yellow": self.refresh, "blue": self.keyBlue, "menu": self.keyMenu,
             "left": self.keyLeft, "right": self.keyRight, "up": self.keyUp, "down": self.keyDown,
@@ -1344,11 +1354,12 @@ class WacayoubHome(Screen):
         lab("hello", 90, 172, 860, 70, 48)
         lab("line2", 90, 250, 880, 42, 26, "#008C9AB0")
         lab("line3", 90, 300, 880, 42, 26, "#008C9AB0")
-        for i, k in enumerate(("temp", "cpu", "ram", "disk")):
-            cx = 1035 + i * 225
-            pixw("ring_" + k, cx - 75, 205, 150, 150)
-            lab("pct_" + k, cx - 75, 255, 150, 50, 34, "#00FFFFFF", 'halign="center" zPosition="2"')
-            lab("lab_" + k, cx - 100, 368, 200, 36, 22, "#008C9AB0", 'halign="center"')
+        lab("line4", 90, 350, 880, 42, 26, "#007DD3FC")
+        for i, k in enumerate(("temp", "cpu", "ram", "disk", "wifi")):
+            cx = 1067 + i * 175
+            pixw("ring_" + k, cx - 72, 208, 144, 144)
+            lab("pct_" + k, cx - 72, 255, 144, 50, 33, "#00FFFFFF", 'halign="center" zPosition="2"')
+            lab("lab_" + k, cx - 86, 368, 172, 36, 22, "#008C9AB0", 'halign="center"')
         for i in range(2):
             x = 48 + i * 927
             pixw("a%d_bg" % i, x, 474, 897, 78)
@@ -1377,6 +1388,7 @@ class WacayoubHome(Screen):
         self.timer.stop()
         self.slow.stop()
         self.console.killAll()
+        self.wifi_console.killAll()
 
     # ------------------------------------------------------------ data
     def refresh(self):
@@ -1390,6 +1402,10 @@ class WacayoubHome(Screen):
         self["sub"].setText(u"Accueil  ·  v%s  ·  vérification…" % VERSION)
         self.net = None
         self._render()
+        self.wifi_iface = S.wifi_iface()
+        if not self.wifi_iface:
+            self._show_wifi(None)
+        self.ticks = 0
         self._tick()
         self.console.ePopen("ping -c1 -W3 1.1.1.1 >/dev/null 2>&1 && echo NET; nslookup github.com >/dev/null 2>&1 && echo DNS",
                             self._net_done)
@@ -1444,6 +1460,7 @@ class WacayoubHome(Screen):
         else:
             net = ("red", u"Internet : problème")
         cam = S.softcam()
+        net = (net[0], net[1] + u"  ·  0 : vitesse")
         status = [("green", u"Santé : tout va bien") if not problems else ("amber", u"Santé : %d à vérifier" % len(problems)),
                   net, ("amber" if cam.endswith(u"(arrêté)") else "green", u"Softcam : %s" % cam)]
         for i, (lvl, text) in enumerate(status):
@@ -1473,6 +1490,30 @@ class WacayoubHome(Screen):
             if png and self["ring_" + key].instance:
                 self["ring_" + key].instance.setPixmap(png)
             self["pct_" + key].setText(txt if txt else "%d%%" % pct)
+        if self.wifi_iface and not self.wifi_busy and self.ticks % 3 == 0:  # every 6 s
+            self.wifi_busy = True
+            self.wifi_console.ePopen(S.wifi_command(self.wifi_iface), self._wifi_done)
+        self.ticks += 1
+
+    def _wifi_done(self, data, retval, extra=None):
+        if getattr(self, "closed", True):
+            return
+        self.wifi_busy = False
+        out = data.decode("utf-8", "replace") if isinstance(data, bytes) else (data or "")
+        self._show_wifi(S.parse_wifi(out, self.wifi_iface))
+
+    def _show_wifi(self, w):
+        pct = w["pct"] if w else 0
+        png = pix("w" + S.ring_step(pct))
+        if png and self["ring_wifi"].instance:
+            self["ring_wifi"].instance.setPixmap(png)
+        self["pct_wifi"].setText(u"%d%%" % pct if w else u"–")
+        if w:
+            parts = [u"WiFi « %s »" % w["ssid"] if w["ssid"] else u"WiFi",
+                     u"%d dBm" % w["dbm"] if w["dbm"] is not None else u"", w["ghz"], u"signal %s" % w["word"]]
+            self["line4"].setText(u"  ·  ".join(p for p in parts if p))
+        else:
+            self["line4"].setText(u"WiFi non connecté" if self.wifi_iface else u"WiFi non utilisé (réseau par câble)")
 
     # ------------------------------------------------------------ keys
     def _move_sel(self):
@@ -1543,6 +1584,9 @@ class WacayoubHome(Screen):
 
     def keyMenu(self):
         self._open(None, "search")
+
+    def keySpeed(self):
+        self.session.openWithCallback(self._back, WacayoubSpeed)
 
     def _open(self, cat, action=None):
         self.session.openWithCallback(self._back, WacayoubPanel, cat, action)
@@ -2116,6 +2160,221 @@ class WacayoubP2P(Screen):
             return
         reload_channels()
         self._menu()
+
+
+# ---------------------------------------------------------------- Speed test
+SPEED_PY = os.path.join(PLUGIN_DIR, "speedtest.py")
+
+
+def speed_text(v):
+    if v is None:
+        return u"–"
+    return (u"%.0f" % v) if v >= 100 else (u"%.1f" % v) if v >= 10 else (u"%.2f" % v)
+
+
+class WacayoubSpeed(Screen):
+    def __init__(self, session):
+        Screen.__init__(self, session)
+        self.skin = self._skin()
+        self.setTitle(u"Speed test")
+        self.closed = False
+        self.proc = None
+        self.dns_busy = False
+        self.poll = eTimer()
+        self.poll.callback.append(self._poll)
+        self.console = AsyncConsole()
+        for k in ("status", "wifi", "dns", "verdict", "history", "bar"):
+            self[k] = Label("")
+        for k in ("ping", "down", "up"):
+            self["v_" + k] = Label(u"–")
+            self["d_" + k] = Label("")
+        self["actions"] = ActionMap(["OkCancelActions", "ColorActions"], {
+            "ok": self.start, "green": self.start, "cancel": self.close, "red": self.close,
+            "yellow": self.keyDns, "blue": self.keyChangeDns,
+        }, -1)
+        self.onLayoutFinish.append(self._first)
+        self.onClose.append(self._on_close)
+
+    @staticmethod
+    def _skin():
+        widgets = []
+
+        def lab(name, x, y, w, h, f, col="#00F1F5F9", extra=""):
+            widgets.append('<widget name="%s" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="%s" '
+                           'backgroundColor="#00070B14" transparent="1" halign="center" valign="center" %s/>'
+                           % (name, s(x), s(y), s(w), s(h), s(f), col, extra))
+
+        lab("wifi", 48, 140, 1824, 46, 30, "#007DD3FC")
+        lab("dns", 48, 188, 1824, 42, 27, "#008C9AB0")
+        for i, k in enumerate(("ping", "down", "up")):
+            x = 48 + i * 621
+            lab("v_" + k, x, 330, 582, 150, 120, "#00FFFFFF")
+            lab("d_" + k, x, 500, 582, 50, 30, "#008C9AB0")
+        lab("bar", 48, 640, 1824, 40, 28, "#007DD3FC")
+        lab("status", 48, 690, 1824, 50, 30, "#00F1F5F9")
+        lab("verdict", 48, 750, 1824, 60, 38, "#00FBBF24")
+        lab("history", 48, 830, 1824, 150, 26, "#008C9AB0")
+        d = {"W": s(1920), "H": s(1080), "img": IMG}
+        return ('<screen name="WacayoubSpeed" position="0,0" size="%(W)d,%(H)d" flags="wfNoBorder" backgroundColor="#00070B14" title="Speed test">'
+                '<ePixmap position="0,0" size="%(W)d,%(H)d" pixmap="%(img)s/bg-speed.jpg" scale="1" zPosition="-2" />' % d
+                + "".join(widgets) + "</screen>")
+
+    def _first(self):
+        self["d_ping"].setText(u"ms  ·  temps de réponse")
+        self["d_down"].setText(u"Mb/s  ·  réception")
+        self["d_up"].setText(u"Mb/s  ·  envoi")
+        self._history()
+        self._show_dns()
+        iface = S.wifi_iface()
+        if iface:
+            self.console.ePopen(S.wifi_command(iface), self._wifi_done, iface)
+        else:
+            self["wifi"].setText(u"Réseau par câble")
+        self.start()
+
+    def _wifi_done(self, data, retval, iface=None):
+        if getattr(self, "closed", True):
+            return
+        out = data.decode("utf-8", "replace") if isinstance(data, bytes) else (data or "")
+        w = S.parse_wifi(out, iface)
+        if not w:
+            return self["wifi"].setText(u"WiFi non connecté")
+        parts = [u"WiFi « %s »" % w["ssid"] if w["ssid"] else u"WiFi", u"signal %d%% (%s)" % (w["pct"], w["word"]),
+                 u"%d dBm" % w["dbm"] if w["dbm"] is not None else u"", w["ghz"]]
+        self["wifi"].setText(u"  ·  ".join(p for p in parts if p))
+
+    def _iptv_playing(self):
+        try:
+            ref = self.session.nav.getCurrentlyPlayingServiceReference()
+            return bool(ref) and "%3a//" in ref.toString().lower()
+        except Exception:
+            return False
+
+    def _history(self):
+        from . import speedtest as T
+        rows = [u"%s   ·   réception %s Mb/s   ·   envoi %s Mb/s   ·   ping %s ms%s"
+                % (r.get("date", "?"), speed_text(r.get("down")), speed_text(r.get("up")),
+                   u"%.0f" % r["ping"] if r.get("ping") is not None else u"–",
+                   u"   ·   DNS %s" % r["dns"] if r.get("dns") else u"") for r in T.history()[:3]]
+        self["history"].setText((u"Derniers tests :\n" + u"\n".join(rows)) if rows else u"")
+
+    # ------------------------------------------------------------ DNS
+    def _show_dns(self):
+        from . import speedtest as T
+        used = T.current_dns()
+        self["dns"].setText(u"DNS utilisé : %s  (%s)" % (T.dns_name(used, T.gateway()), u", ".join(used[:2]) or u"–"))
+
+    def keyDns(self):
+        if self.dns_busy:
+            return
+        self.dns_busy = True
+        self["history"].setText(u"Comparaison des DNS…")
+        self.console.ePopen(["python3", "python3", "-I", SPEED_PY, "dns"], self._dns_done)
+
+    def _dns_done(self, data, retval, extra=None):
+        if getattr(self, "closed", True):
+            return
+        self.dns_busy = False
+        out = data.decode("utf-8", "replace") if isinstance(data, bytes) else (data or "")
+        try:
+            rows = json.loads(out.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return self["history"].setText(u"Comparaison des DNS impossible")
+        cells = [u"%s%s : %s" % (u"► " if r.get("current") else u"", r["name"],
+                                 u"%d ms" % r["ms"] if r.get("ms") is not None else u"pas de réponse") for r in rows]
+        self["history"].setText(u"Temps de réponse des DNS, du plus rapide au plus lent  (► = utilisé) :\n"
+                                + u"     ".join(cells[:3]) + u"\n" + u"     ".join(cells[3:]) +
+                                u"\nLe DNS joue sur l'ouverture des chaînes et des pages, presque pas sur le débit (Mb/s).  BLEU : changer")
+
+    def keyChangeDns(self):
+        if self.proc and self.proc.poll() is None:
+            self["status"].setText(u"Attendez la fin du test avant de changer de DNS")
+            return
+        from . import speedtest as T
+        choices = [(u"%s  (%s)" % (name, ips[0]), key) for key, name, ips in T.DNS_CHOICES]
+        choices.append((u"Automatique (box Internet)", "auto"))
+
+        def chosen(c):
+            if c and not getattr(self, "closed", True):
+                self.session.openWithCallback(self._dns_changed, Console, title=u"DNS : %s" % c[0],
+                                              cmdlist=F.write_run_script(T.dns_script(c[1]), "speed-dns.sh"))
+        self.session.openWithCallback(chosen, ChoiceBox, title=u"Quel DNS utiliser ?", list=choices)
+
+    def _dns_changed(self, *args):
+        if not getattr(self, "closed", True):
+            self._show_dns()
+            self.start()  # measure again so the two results can be compared
+
+    def start(self):
+        if self.proc and self.proc.poll() is None:
+            return
+        import subprocess
+        try:
+            os.remove("/tmp/wacayoub-speed/status.json")
+        except OSError:
+            pass
+        try:
+            with open(os.devnull, "wb") as null:
+                self.proc = subprocess.Popen(["python3", "-I", SPEED_PY], stdin=null, stdout=null, stderr=null, close_fds=True)
+        except Exception as e:
+            self["status"].setText(u"Impossible de lancer le test : %s" % e)
+            return
+        for k in ("ping", "down", "up"):
+            self["v_" + k].setText(u"–")
+        self["verdict"].setText("")
+        self["bar"].setText("")
+        self["status"].setText(u"Test du ping…")
+        self.poll.start(500, False)
+
+    def _poll(self):
+        if getattr(self, "closed", True) or not self.proc:
+            return
+        ended = self.proc.poll() is not None
+        try:
+            with open("/tmp/wacayoub-speed/status.json", encoding="utf-8") as fh:
+                st = json.load(fh)
+        except Exception:
+            st = None
+        if st:
+            state = st.get("state")
+            if st.get("ping") is not None:
+                self["v_ping"].setText(u"%.0f" % st["ping"])
+            if st.get("router") is not None:
+                self["d_ping"].setText(u"ms  ·  box Internet : %.0f ms" % st["router"])
+            for k in ("down", "up"):
+                if st.get(k):
+                    self["v_" + k].setText(speed_text(st[k]))
+            if state in ("down", "up"):
+                done = int(round(30 * st.get("progress", 0)))
+                self["bar"].setText(u"■" * done + u"·" * (30 - done))
+                self["status"].setText(u"Mesure de la réception…" if state == "down" else u"Mesure de l'envoi…")
+            elif state == "done":
+                self["bar"].setText("")
+                note = u""
+                if self._iptv_playing():
+                    note = u"  ·  une chaîne IPTV est ouverte : elle prend une partie du débit"
+                elif st.get("busy"):
+                    note = u"  ·  récepteur très occupé : résultat peut-être trop bas"
+                self["status"].setText(u"Test terminé  ·  VERT : recommencer" + note)
+                self["verdict"].setText(st.get("verdict", ""))
+                self._history()
+            elif state == "error":
+                self["bar"].setText("")
+                self["status"].setText(st.get("text", u"Erreur"))
+        if ended:
+            self.poll.stop()
+            if not st or st.get("state") not in ("done", "error"):
+                self["status"].setText(u"Le test s'est arrêté sans résultat  ·  VERT : recommencer")
+
+    def _on_close(self):
+        self.closed = True
+        self.poll.stop()
+        self.console.killAll()
+        if self.proc and self.proc.poll() is None:
+            try:
+                self.proc.terminate()
+            except Exception:
+                pass
 
 
 def main(session, **kwargs):

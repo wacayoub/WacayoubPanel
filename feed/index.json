@@ -1,7 +1,7 @@
 {
  "name": "Wacayoub Panel",
  "format": 1,
- "updated": "2026-11-23",
+ "updated": "2026-11-28",
  "repo": "https://github.com/wacayoub/WacayoubPanel",
  "categories": [
   {
@@ -268,20 +268,20 @@
    "arch": "all",
    "file": "enigma2-plugin-extensions-wacayoubchaines_1.2.0_all.ipk",
    "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubchaines_1.2.0_all.ipk",
-   "sha256": "8760b800950a5d4ac8a7d915a75ddc874ca854c304539893c35613a123c201d0",
-   "size": 68178,
+   "sha256": "99ca5b8dd21234d4de3eb2dc07eec4de3433fa8c4181363b1740c9c212a76291",
+   "size": 68188,
    "installed_size": 138,
    "depends": "enigma2, python3-core, python3-json",
    "provides": []
   },
   "enigma2-plugin-extensions-wacayoubpanel": {
-   "version": "2.5.3",
+   "version": "2.6.0",
    "arch": "all",
-   "file": "enigma2-plugin-extensions-wacayoubpanel_2.5.3_all.ipk",
-   "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.5.3_all.ipk",
-   "sha256": "0f4a85b4ad2815cdb4ac9709820dfb2333ff5059a64dcecedc9ebfd5dc56a91a",
-   "size": 1248322,
-   "installed_size": 1448,
+   "file": "enigma2-plugin-extensions-wacayoubpanel_2.6.0_all.ipk",
+   "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.6.0_all.ipk",
+   "sha256": "46daff5b188685544fa9956a92214652007129ac832712bd4200634b800b09f1",
+   "size": 1409592,
+   "installed_size": 1636,
    "depends": "enigma2, python3-core, python3-json",
    "provides": []
   },
