@@ -37,7 +37,7 @@ from . import sysinfo as S
 from . import docteur as D
 from . import garde as G
 
-VERSION = "2.6.0"
+VERSION = "2.6.1"
 PANEL_PKG = "enigma2-plugin-extensions-wacayoubpanel"
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG = os.path.join(PLUGIN_DIR, "img")
@@ -2351,7 +2351,9 @@ class WacayoubSpeed(Screen):
             elif state == "done":
                 self["bar"].setText("")
                 note = u""
-                if self._iptv_playing():
+                if st.get("up_error"):
+                    note = u"  ·  envoi non mesuré (serveur occupé)"
+                elif self._iptv_playing():
                     note = u"  ·  une chaîne IPTV est ouverte : elle prend une partie du débit"
                 elif st.get("busy"):
                     note = u"  ·  récepteur très occupé : résultat peut-être trop bas"

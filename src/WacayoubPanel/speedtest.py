@@ -26,6 +26,9 @@ STATUS = "/tmp/wacayoub-speed/status.json"
 HISTORY = "/home/root/wacayoub-speed.json"
 AGENT = {"User-Agent": "WacayoubPanel"}
 DOWN_SECONDS, UP_SECONDS = 12.0, 10.0
+# download servers, in order: the next one is used when one refuses (Cloudflare answers 429 after many tests)
+DOWN_SOURCES = ((HOST, "/__down?bytes=10000000"), ("cachefly.cachefly.net", "/100mb.test"),
+                ("speedtest.belwue.net", "/100M"))
 
 
 def write_status(data, path=STATUS):
@@ -119,15 +122,18 @@ class Meter(object):
             self.last = time.time()
 
 
-def _download(meter, stop):
-    while time.time() < stop:
-        conn = HTTPConnection(HOST, timeout=8)
+def _download(meter, stop, sources=None):
+    sources = list(sources or DOWN_SOURCES)
+    while sources and time.time() < stop:
+        host, path = sources[0]
+        conn = HTTPConnection(host, timeout=8)
         try:
-            conn.request("GET", "/__down?bytes=10000000", headers=AGENT)
+            conn.request("GET", path, headers=AGENT)
             resp = conn.getresponse()
             if resp.status != 200:
                 meter.error = "serveur : HTTP %d" % resp.status
-                return
+                sources.pop(0)
+                continue
             while time.time() < stop:
                 block = resp.read(16384)
                 if not block:
@@ -323,12 +329,15 @@ def run():
 
         down(0.0, 0.0)
         res["down"] = round(measure(_download, 4, DOWN_SECONDS, down), 2)
-        up(0.0, 0.0)
-        res["up"] = round(measure(_upload, 2, UP_SECONDS, up), 2)
     except Exception as e:
-        res.update(state="error", text=u"Test impossible : %s" % e)
+        res.update(state="error", text=u"Test impossible : %s  ·  réessayez dans quelques minutes" % e)
         write_status(res)
         return 1
+    try:
+        up(0.0, 0.0)
+        res["up"] = round(measure(_upload, 2, UP_SECONDS, up), 2)
+    except Exception as e:  # the download result stays valid
+        res.update(up=None, up_error=u"%s" % e)
     res.update(state="done", progress=1.0, verdict=verdict(res["down"]), date=time.strftime("%d/%m %H:%M"))
     save_result(dict((k, res.get(k)) for k in ("date", "ping", "router", "down", "up", "dns")))
     write_status(res)
