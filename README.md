@@ -6,7 +6,7 @@ par catégorie, depuis la télécommande — dans l'esprit d'Emil's panel / AJPa
 ## Installation sur le récepteur
 
 ```sh
-wget -O /tmp/wp.ipk https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.6.2_all.ipk
+wget -O /tmp/wp.ipk https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.7.0_all.ipk
 opkg install /tmp/wp.ipk && init 4; sleep 2; init 3
 ```
 
@@ -291,3 +291,9 @@ ont plus d'un jour, ou avec la touche Jaune. « Tout mettre à jour » (Bleu) ne
   Si Cloudflare limite les demandes (HTTP 429), la réception est mesurée sur CacheFly ou BelWü (v2.6.1).
 - Dans le Speed test : JAUNE compare les DNS (Box, Cloudflare, Google, Quad9, OpenDNS, AdGuard), BLEU change de DNS puis remesure.
   Chaque résultat garde le DNS utilisé.
+
+## Mémoire virtuelle (v2.7.0)
+Mon récepteur → Mémoire virtuelle : ajoute 256 Mo, 512 Mo ou 1 Go de mémoire (fichier `wacayoub.swap`) sur une clé USB ou un disque
+dur (ext4 ou FAT32), jamais sur la mémoire interne. Elle est remise à chaque démarrage et peut être supprimée. Elle évite les
+blocages quand la RAM est pleine, mais elle est plus lente que la vraie RAM.
+

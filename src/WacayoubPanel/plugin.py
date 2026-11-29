@@ -36,8 +36,9 @@ from .details import WacayoubDetails
 from . import sysinfo as S
 from . import docteur as D
 from . import garde as G
+from . import swapmem as W
 
-VERSION = "2.6.2"
+VERSION = "2.7.0"
 PANEL_PKG = "enigma2-plugin-extensions-wacayoubpanel"
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG = os.path.join(PLUGIN_DIR, "img")
@@ -151,7 +152,7 @@ def item_tile(it):
     if it.get("type") == RECV:
         return pix("t-r-%s.png" % it.get("tile")) or pix("t-recv.png")
     if it.get("type") == DOCTOR:
-        return pix({"p2p": "t-p2p.png", "speed": "t-r-net.png"}.get(it.get("id"), "t-doctor.png"))
+        return pix({"p2p": "t-p2p.png", "speed": "t-r-net.png", "swap": "t-r-ram.png"}.get(it.get("id"), "t-doctor.png"))
     g = F.group_of(it)
     if g and it.get("type") in ("opkg", "ext") and pix("t-%s.png" % g):
         return pix("t-%s.png" % g)
@@ -582,7 +583,11 @@ class WacayoubPanel(Screen):
                      "description": u"Teste la connexion Internet du récepteur avec les serveurs de test de Cloudflare "
                                     u"(environ 30 secondes) et dit si elle suffit pour l'IPTV.\nOK : ouvrir",
                      "packages": []}
-            return [speed, p2p] + self._recv_rows()
+            swap = {"id": "swap", "type": DOCTOR, "category": RECV, "name": u"Mémoire virtuelle (ajouter de la RAM)",
+                    "summary": u"Utilise une clé USB ou un disque dur comme mémoire en plus",
+                    "description": u"Crée un fichier de mémoire virtuelle (swap) de 256 Mo à 1 Go sur un disque : utile quand la RAM "
+                                   u"est pleine. Plus lent que la vraie RAM.\nOK : ouvrir", "packages": []}
+            return [speed, swap, p2p] + self._recv_rows()
         if cat_id == "fix":
             doc = {"id": "doctor", "type": DOCTOR, "category": "fix", "name": u"Fixo (réparation intelligente)",
                    "summary": u"Analyse les plantages et propose la réparation (feeds et règles en ligne)",
@@ -856,7 +861,7 @@ class WacayoubPanel(Screen):
         if it.get("type") == RECV:
             return
         if it.get("type") == DOCTOR:
-            return self.session.open({"p2p": WacayoubP2P, "speed": WacayoubSpeed}.get(it.get("id"), WacayoubDoctor))
+            return self.session.open({"p2p": WacayoubP2P, "speed": WacayoubSpeed, "swap": WacayoubSwap}.get(it.get("id"), WacayoubDoctor))
         if it.get("type") == FEEDSRC:
             self.src_filter = it["src"]
             self._refresh_all()
@@ -1030,7 +1035,7 @@ class WacayoubPanel(Screen):
             if it.get("type") in (RECV, FEEDSRC):
                 return
             if it.get("type") == DOCTOR:
-                return self.session.open({"p2p": WacayoubP2P, "speed": WacayoubSpeed}.get(it.get("id"), WacayoubDoctor))
+                return self.session.open({"p2p": WacayoubP2P, "speed": WacayoubSpeed, "swap": WacayoubSwap}.get(it.get("id"), WacayoubDoctor))
             if it.get("type") == LAUNCH:
                 return self._launch(it)
             if it.get("type") == "image":
@@ -2162,6 +2167,102 @@ class WacayoubP2P(Screen):
         self._menu()
 
 
+# ---------------------------------------------------------------- Virtual memory (swap on a disk)
+class WacayoubSwap(Screen):
+    def __init__(self, session):
+        Screen.__init__(self, session)
+        self.skin = WacayoubDoctor._skin().replace('name="WacayoubDoctor"', 'name="WacayoubSwap"').replace(
+            'B-doctor.png', 'B-r-ram.png').replace('title="Fixo"', u'title="Mémoire virtuelle"')
+        self.setTitle(u"Mémoire virtuelle")
+        self.closed = False
+        self.rows = []
+        self["title"] = Label(u"Mémoire virtuelle  ·  ajouter de la RAM depuis un disque")
+        self["status"] = Label("")
+        self["sub"] = Label("")
+        self["summary"] = Label("")
+        self["items"] = _List(80, [("Regular", 28), ("Regular", 22)])
+        self["desc"] = Label("")
+        self["key_red"] = Label(u"Fermer")
+        self["key_green"] = Label(u"Choisir")
+        self["key_yellow"] = Label(u"Actualiser")
+        self["key_blue"] = Label("")
+        self["actions"] = ActionMap(["OkCancelActions", "ColorActions", "DirectionActions"], {
+            "ok": self.keyOk, "green": self.keyOk, "cancel": self.close, "red": self.close, "yellow": self._show,
+            "up": self["items"].up, "down": self["items"].down,
+        }, -1)
+        self.onLayoutFinish.append(self._first)
+        self.onClose.append(self._on_close)
+
+    def _first(self):
+        self["items"].selectionEnabled(True)
+        model, name = IM.box_model()
+        self["sub"].setText(u"%s  ·  v%s" % (name or model or "?", VERSION))
+        self._show()
+
+    def _on_close(self):
+        self.closed = True
+
+    def _show(self):
+        _pct, used, total = S.ram()
+        areas = W.swaps()
+        swap_mb = sum(a[1] for a in areas)
+        self["status"].setText(u"RAM : %d / %d Mo utilisés  ·  mémoire virtuelle : %s" %
+                               (used, total, u"%d Mo" % swap_mb if swap_mb else u"aucune"))
+        lines = [u"%s\n%d Mo, %d utilisés\n(%s)" % (os.path.basename(n), size, u, W.kind(n)) for n, size, u in areas]
+        self["summary"].setText(u"Actif maintenant :\n\n" + (u"\n\n".join(lines[:3]) if lines else u"aucune mémoire virtuelle"))
+        rows = []
+        for mnt, fs, free in W.disks():
+            if fs not in W.GOOD_FS:
+                rows.append(("bad", u"%s : format %s non utilisable" % (mnt, fs), u"Il faut un disque ext4 ou FAT32", 0, mnt))
+                continue
+            for size in W.SIZES:
+                if W.fits(free, size):
+                    rows.append(("new", u"Ajouter %s sur %s" % (u"1 Go" if size == 1024 else u"%d Mo" % size, mnt),
+                                 u"%s  ·  %s libres%s" % (fs, S.human(free * 1048576), u"  ·  conseillé" if size == 512 else u""), size, mnt))
+        if not rows:
+            rows.append(("bad", u"Aucun disque utilisable", u"Branchez une clé USB ou un disque dur (ext4 ou FAT32), puis JAUNE", 0, ""))
+        if W.own_files():
+            rows.append(("del", u"Supprimer la mémoire virtuelle du panel", u", ".join(W.own_files()), 0, ""))
+        self.rows = rows
+        out = []
+        for r in rows:
+            row = [r]
+            png = pix("t-r-ram.png" if r[0] == "new" else "t-fix.png")
+            if png:
+                row.append(MultiContentEntryPixmapAlphaBlend(pos=(s(16), s(10)), size=(s(60), s(60)), png=png, flags=PIX_FLAGS))
+            row.append(MultiContentEntryText(pos=(s(94), s(6)), size=(s(1220), s(40)), font=0, flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
+                                             text=r[1], color=C_TEXT, color_sel=0xFFFFFF))
+            row.append(MultiContentEntryText(pos=(s(94), s(44)), size=(s(1220), s(30)), font=1, flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
+                                             text=r[2], color=C_DIM, color_sel=0xDBEAFE))
+            out.append(row)
+        self["items"].setList(out)
+        self["desc"].setText(u"La mémoire virtuelle évite les blocages quand la RAM est pleine, mais elle est bien plus lente que la "
+                             u"vraie RAM. Ne débranchez pas le disque tant qu'elle est active. Une clé USB s'use plus vite.")
+
+    def keyOk(self):
+        cur = self["items"].getCurrent()
+        if not cur:
+            return
+        r = cur[0]
+        if r[0] == "new":
+            q = u"%s ?\n\nUn seul fichier wacayoub.swap : celui d'avant est remplacé." % r[1]
+            body, title = W.create_script(r[4], r[3]), r[1]
+        elif r[0] == "del":
+            q = u"Supprimer la mémoire virtuelle créée par le panel ?"
+            body, title = W.remove_script(), r[1]
+        else:
+            return
+
+        def go(ok):
+            if ok and not getattr(self, "closed", True):
+                self.session.openWithCallback(self._after, Console, title=title, cmdlist=F.write_run_script(body, "swap.sh"))
+        self.session.openWithCallback(go, MessageBox, q, MessageBox.TYPE_YESNO)
+
+    def _after(self, *args):
+        if not getattr(self, "closed", True):
+            self._show()
+
+
 # ---------------------------------------------------------------- Speed test
 SPEED_PY = os.path.join(PLUGIN_DIR, "speedtest.py")
 
@@ -2394,6 +2495,14 @@ def start_garde(reason, **kwargs):
                              close_fds=True, start_new_session=True)
     except Exception as e:
         print("[WacayoubPanel] garde-gel: %s" % e)
+    try:  # virtual memory made by the panel: on again (waits for the disk, without blocking)
+        import subprocess
+        if os.path.exists(W.CONF):
+            with open(os.devnull, "wb") as null:
+                subprocess.Popen(["python3", "-I", os.path.join(PLUGIN_DIR, "swapmem.py"), "ensure"], stdin=null, stdout=null,
+                                 stderr=null, close_fds=True, start_new_session=True)
+    except Exception as e:
+        print("[WacayoubPanel] swap: %s" % e)
 
 
 def Plugins(**kwargs):
