@@ -255,7 +255,7 @@ def receiver_info(model_name=""):
     """Rows for 'Mon récepteur': (id, title, value, detail)."""
     import platform
     t = cpu_temp()
-    rp, rused, rtotal = ram()
+    rp, rused, rtotal, ram_mb, virt_mb = memory()
     fp, fused, ftotal = storage("/")
     cpu, load = cpu_text()
     rows = [
@@ -263,7 +263,8 @@ def receiver_info(model_name=""):
         ("temp", u"Température", ("%d °C" % t) if t else u"pas de capteur",
          (u"Normale" if t < 70 else u"Chaude : aérez le récepteur" if t < 85 else u"Trop chaude ! Vérifiez la ventilation") if t else ""),
         ("cpu", u"Processeur", cpu or "?", load),
-        ("ram", u"Mémoire RAM", "%d / %d Mo  (%d%%)" % (rused, rtotal, rp), u"libre : %d Mo" % max(0, rtotal - rused)),
+        ("ram", u"Mémoire totale" if virt_mb else u"Mémoire RAM", "%d / %d Mo  (%d%%)" % (rused, rtotal, rp),
+         (u"RAM %d + virtuelle %d Mo  ·  " % (ram_mb, virt_mb) if virt_mb else u"") + u"libre : %d Mo" % max(0, rtotal - rused)),
         ("flash", u"Système (/)", "%s / %s  (%d%%)" % (human(fused), human(ftotal), fp), u"libre : %s" % human(max(0, ftotal - fused))),
     ]
     for mnt, pct, free, total, fs in disks():
@@ -300,6 +301,22 @@ def ram():
     used = max(0, total - avail)
     pct = int(round(100.0 * used / total)) if total else 0
     return pct, used // 1024, total // 1024
+
+
+def memory(text=None):
+    """RAM and virtual memory (swap) counted together: (percent used, used MB, total MB, RAM MB, virtual MB)."""
+    info = {}
+    for line in (_read("/proc/meminfo") if text is None else text).splitlines():
+        k, _sep, v = line.partition(":")
+        if v.split():
+            info[k] = int(v.split()[0])
+    ram_kb = info.get("MemTotal", 0)
+    avail = info.get("MemAvailable", info.get("MemFree", 0) + info.get("Cached", 0))
+    virt = info.get("SwapTotal", 0)
+    used = max(0, ram_kb - avail) + max(0, virt - info.get("SwapFree", 0))
+    total = ram_kb + virt
+    pct = int(round(100.0 * used / total)) if total else 0
+    return pct, used // 1024, total // 1024, ram_kb // 1024, virt // 1024
 
 
 def storage(path="/"):

@@ -6,7 +6,7 @@ par catégorie, depuis la télécommande — dans l'esprit d'Emil's panel / AJPa
 ## Installation sur le récepteur
 
 ```sh
-wget -O /tmp/wp.ipk https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.7.0_all.ipk
+wget -O /tmp/wp.ipk https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.7.1_all.ipk
 opkg install /tmp/wp.ipk && init 4; sleep 2; init 3
 ```
 
@@ -296,4 +296,5 @@ ont plus d'un jour, ou avec la touche Jaune. « Tout mettre à jour » (Bleu) ne
 Mon récepteur → Mémoire virtuelle : ajoute 256 Mo, 512 Mo ou 1 Go de mémoire (fichier `wacayoub.swap`) sur une clé USB ou un disque
 dur (ext4 ou FAT32), jamais sur la mémoire interne. Elle est remise à chaque démarrage et peut être supprimée. Elle évite les
 blocages quand la RAM est pleine, mais elle est plus lente que la vraie RAM.
-
+Depuis la v2.7.1, l'accueil et « Mon récepteur » additionnent la RAM et la mémoire virtuelle en un seul total (Linux les utilise
+déjà ensemble : la virtuelle prend le relais quand la RAM est pleine).

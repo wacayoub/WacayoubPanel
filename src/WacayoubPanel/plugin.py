@@ -38,7 +38,7 @@ from . import docteur as D
 from . import garde as G
 from . import swapmem as W
 
-VERSION = "2.7.0"
+VERSION = "2.7.1"
 PANEL_PKG = "enigma2-plugin-extensions-wacayoubpanel"
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG = os.path.join(PLUGIN_DIR, "img")
@@ -530,7 +530,7 @@ class WacayoubPanel(Screen):
             return
         cpu = S.cpu_percent()
         temp = S.cpu_temp()
-        rp, rused, rtotal = S.ram()
+        rp, rused, rtotal = S.memory()[:3]  # RAM and virtual memory together
         dp, dused, dtotal = S.storage("/")
         if temp:
             png = pix(S.ring_step(S.temp_step(temp)))
@@ -539,7 +539,7 @@ class WacayoubPanel(Screen):
             self["pct_temp"].setText(u"%d°" % temp)
             self["lab_temp"].setText(u"Température")
         for key, pct, label in (("cpu", cpu, "CPU"),
-                                ("ram", rp, "RAM  %d/%d Mo" % (rused, rtotal)),
+                                ("ram", rp, u"%d/%d Mo" % (rused, rtotal)),
                                 ("disk", dp, "Stockage  %s" % S.human(dtotal))):
             png = pix(S.ring_step(pct))
             if png and self["ring_" + key].instance:
@@ -1487,7 +1487,9 @@ class WacayoubHome(Screen):
             return
         self["clock"].setText(time.strftime(u"%d/%m/%Y   %H:%M"))
         temp = S.cpu_temp()
-        rp = S.ram()[0]
+        mem = S.memory()  # RAM and virtual memory together
+        rp = mem[0]
+        self["lab_ram"].setText(u"Mémoire" if mem[4] else u"RAM")
         dp = S.storage("/")[0]
         for key, pct, txt in (("temp", S.temp_step(temp), (u"%d°" % temp) if temp else u"–"), ("cpu", S.cpu_percent(), None),
                               ("ram", rp, None), ("disk", dp, None)):
@@ -2203,11 +2205,9 @@ class WacayoubSwap(Screen):
         self.closed = True
 
     def _show(self):
-        _pct, used, total = S.ram()
+        _pct, used, total, ram_mb, virt_mb = S.memory()
         areas = W.swaps()
-        swap_mb = sum(a[1] for a in areas)
-        self["status"].setText(u"RAM : %d / %d Mo utilisés  ·  mémoire virtuelle : %s" %
-                               (used, total, u"%d Mo" % swap_mb if swap_mb else u"aucune"))
+        self["status"].setText(u"Mémoire totale : %d Mo (RAM %d + virtuelle %d)  ·  %d Mo utilisés" % (total, ram_mb, virt_mb, used))
         lines = [u"%s\n%d Mo, %d utilisés\n(%s)" % (os.path.basename(n), size, u, W.kind(n)) for n, size, u in areas]
         self["summary"].setText(u"Actif maintenant :\n\n" + (u"\n\n".join(lines[:3]) if lines else u"aucune mémoire virtuelle"))
         rows = []
