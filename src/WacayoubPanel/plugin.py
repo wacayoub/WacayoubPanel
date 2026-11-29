@@ -2282,7 +2282,7 @@ class WacayoubSpeed(Screen):
             return self["history"].setText(u"Comparaison des DNS impossible")
         cells = [u"%s : %s%s" % (r["name"], u"%d ms" % r["ms"] if r.get("ms") is not None else u"pas de réponse",
                                  u"  (utilisé)" if r.get("current") else u"") for r in rows]
-        self["history"].setText(u"Temps de réponse des DNS, du plus rapide au plus lent  (► = utilisé) :\n"
+        self["history"].setText(u"Temps de réponse des DNS, du plus rapide au plus lent :\n"
                                 + u"     ".join(cells[:3]) + u"\n" + u"     ".join(cells[3:]) +
                                 u"\nLe DNS joue sur l'ouverture des chaînes et des pages, presque pas sur le débit (Mb/s).  BLEU : changer")
 

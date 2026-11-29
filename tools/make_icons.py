@@ -310,7 +310,7 @@ def speed_background(w=1920, h=1080):
         lay.alpha_composite(key_dot(col), (x, 1010))
         d.text((x + 38, 1023), lab, font=fk, fill=(226, 232, 240, 255), anchor="lm")
         x += 330
-    d.text((1860, 1023), "Serveurs de test : Cloudflare, secours CacheFly / BelWü", font=fk, fill=(148, 163, 184, 255), anchor="rm")
+    d.text((1860, 1023), "Tests : Cloudflare / CacheFly", font=fk, fill=(148, 163, 184, 255), anchor="rm")
     return Image.alpha_composite(im, lay).convert("RGB")
 
 
