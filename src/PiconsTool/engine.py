@@ -226,6 +226,21 @@ def picon_dirs(extra=None):
     return out
 
 
+def best_dir():
+    """Dossier qui contient le plus de vrais picons (pas des liens cassés)."""
+    best, n_best = None, -1
+    for d in picon_dirs():
+        try:
+            names = [f for f in os.listdir(d) if f.endswith(".png")]
+        except OSError:
+            continue
+        n = sum(1 for f in names[:200] if os.path.isfile(os.path.join(d, f)))
+        n = n * len(names) // max(1, min(200, len(names)))
+        if n > n_best:
+            best, n_best = d, n
+    return best
+
+
 def existing(dirs):
     have = set()
     for d in dirs:

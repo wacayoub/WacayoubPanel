@@ -18,7 +18,7 @@ from Screens.Screen import Screen
 
 from . import engine as E
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 SC = (getDesktop(0).size().width() or 1920) / 1920.0
 
 config.plugins.piconstool = ConfigSubsection()
@@ -45,8 +45,7 @@ def folder():
             return p
     except AttributeError:
         pass
-    d = E.picon_dirs()
-    return d[0] if d else "/usr/share/enigma2/picon"
+    return E.best_dir() or "/usr/share/enigma2/picon"
 
 
 class Job(object):
