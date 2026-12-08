@@ -1,7 +1,7 @@
 {
  "name": "Wacayoub Panel",
  "format": 1,
- "updated": "2026-11-29",
+ "updated": "2026-12-08",
  "repo": "https://github.com/wacayoub/WacayoubPanel",
  "categories": [
   {
@@ -219,6 +219,17 @@
    "depends": "enigma2, enigma2-plugin-skincomponents-metrixneo-runtime, enigma2-plugin-extensions-metrixneohelper, python3-core, python3-json, python3-twisted-core",
    "provides": []
   },
+  "enigma2-plugin-extensions-piconstool": {
+   "version": "1.0.0",
+   "arch": "all",
+   "file": "enigma2-plugin-extensions-piconstool_1.0.0_all.ipk",
+   "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-piconstool_1.0.0_all.ipk",
+   "sha256": "f6cb683f8309691e99708245a3850477ed6f7b54ae08f5ba525fa7d02cc47d07",
+   "size": 15170,
+   "installed_size": 38,
+   "depends": "enigma2, python3-core, python3-json, python3-pillow, python3-compression",
+   "provides": []
+  },
   "enigma2-plugin-extensions-salaatneo-sounds-salaatfirst": {
    "version": "1.0.0",
    "arch": "all",
@@ -268,8 +279,8 @@
    "arch": "all",
    "file": "enigma2-plugin-extensions-wacayoubchaines_1.2.0_all.ipk",
    "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubchaines_1.2.0_all.ipk",
-   "sha256": "c72e26537167d3d09be2afde281fb82bd17e175a88eae3eb09bb680992ffba94",
-   "size": 68188,
+   "sha256": "3a2a8c4a3ebcd284289f5036bf1112f1d54830d4bea1642602ce5ec63cf2dbdb",
+   "size": 68190,
    "installed_size": 138,
    "depends": "enigma2, python3-core, python3-json",
    "provides": []
@@ -279,8 +290,8 @@
    "arch": "all",
    "file": "enigma2-plugin-extensions-wacayoubpanel_2.7.1_all.ipk",
    "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.7.1_all.ipk",
-   "sha256": "a685e575d879a0f91f465e92ac474ee89045b390c0b35e0a25a8b2eede9d6c35",
-   "size": 1412936,
+   "sha256": "00fb629c66f65c1d8717a1d5ce62411f81ef2d04d925b0dae1126747a9432f91",
+   "size": 1412942,
    "installed_size": 1649,
    "depends": "enigma2, python3-core, python3-json",
    "provides": []
@@ -732,6 +743,20 @@
    "description": "Wacayoub Chaînes : bouquets à gauche, chaînes à droite avec picons. Marquer, déplacer, supprimer, copier vers un autre bouquet, trier (A-Z, HD d'abord), doublons, chaînes mortes, bouquets par thème (Sport, Info, Enfants…), recherche. Sauvegarde avant chaque enregistrement, annulable.",
    "packages": [
     "enigma2-plugin-extensions-wacayoubchaines"
+   ],
+   "requires": {
+    "python": "3.9"
+   }
+  },
+  {
+   "id": "piconstool",
+   "name": "Picons Tool",
+   "category": "tools",
+   "type": "plugin",
+   "summary": "Ajouter les picons des chaînes qui n'en ont pas",
+   "description": "Picons Tool : trouve les chaînes (satellite et IPTV) sans picon et télécharge seulement les logos qui manquent depuis le projet picons/picons (mis à jour chaque jour). Picon texte pour les chaînes sans logo, remplacé par le vrai logo dès qu'il existe. Ne remplace jamais vos picons. Mise à jour automatique possible, annulable.",
+   "packages": [
+    "enigma2-plugin-extensions-piconstool"
    ],
    "requires": {
     "python": "3.9"

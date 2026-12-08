@@ -50,6 +50,30 @@ CHAINES = {
     "Architecture": "all",
     "Depends": "enigma2, python3-core, python3-json",
 }
+PICONSTOOL = {
+    "Package": "enigma2-plugin-extensions-piconstool",
+    "Version": "1.0.0",
+    "Description": "Picons Tool: adds the missing picons (logos from the picons/picons project, GPL-3.0)",
+    "Section": "extra",
+    "Priority": "optional",
+    "Maintainer": "wacayoub",
+    "License": "GPL-3.0-or-later",
+    "Architecture": "all",
+    "Depends": "enigma2, python3-core, python3-json, python3-pillow, python3-compression",
+}
+PICONSTOOL_POSTINST = """#!/bin/sh
+find /usr/lib/enigma2/python/Plugins/Extensions/PiconsTool -name '*.pyc' -delete 2>/dev/null
+exit 0
+"""
+PICONSTOOL_POSTRM = """#!/bin/sh
+case "$1" in
+  remove|purge)
+    rm -rf /usr/lib/enigma2/python/Plugins/Extensions/PiconsTool/__pycache__ /tmp/picons-tool 2>/dev/null
+    rmdir /usr/lib/enigma2/python/Plugins/Extensions/PiconsTool 2>/dev/null
+    ;;
+esac
+exit 0
+"""
 CHAINES_POSTINST = """#!/bin/sh
 find /usr/lib/enigma2/python/Plugins/Extensions/WacayoubChaines -name '*.pyc' -delete 2>/dev/null
 exit 0
@@ -124,6 +148,12 @@ ITEMS = [
                     "un autre bouquet, trier (A-Z, HD d'abord), doublons, chaînes mortes, bouquets par thème (Sport, Info, Enfants…), "
                     "recherche. Sauvegarde avant chaque enregistrement, annulable.",
      "packages": [P + "wacayoubchaines"]},
+    {"id": "piconstool", "name": "Picons Tool", "category": "tools", "type": "plugin",
+     "summary": "Ajouter les picons des chaînes qui n'en ont pas",
+     "description": "Picons Tool : trouve les chaînes (satellite et IPTV) sans picon et télécharge seulement les logos qui manquent "
+                    "depuis le projet picons/picons (mis à jour chaque jour). Picon texte pour les chaînes sans logo, remplacé "
+                    "par le vrai logo dès qu'il existe. Ne remplace jamais vos picons. Mise à jour automatique possible, annulable.",
+     "packages": [P + "piconstool"]},
     {"id": "salaatneo", "name": "Salaat NEO", "category": "tools", "type": "plugin",
      "summary": "Horaires de prière, rappels et adhan",
      "description": "Salaat NEO : calendrier des prières et rappels visuels, avec les sons d'adhan.",
@@ -335,6 +365,7 @@ def build_panel():
 def main():
     build_panel()
     build_plugin("WacayoubChaines", CHAINES, CHAINES_POSTINST, CHAINES_POSTRM)
+    build_plugin("PiconsTool", PICONSTOOL, PICONSTOOL_POSTINST, PICONSTOOL_POSTRM)
     import ciefp_pkg
     ciefp_items = ciefp_pkg.build_all(ROOT)
     pkg_dir = os.path.join(ROOT, "packages")

@@ -1,0 +1,620 @@
+# -*- coding: utf-8 -*-
+# Picons Tool - moteur : trouve les chaînes sans picon et les complète.
+# Source des logos : projet picons/picons (GPL-3.0), https://github.com/picons/picons
+# Ce fichier n'importe rien d'Enigma2 : il se teste aussi sur PC.
+from __future__ import print_function
+
+import io
+import json
+import os
+import re
+import ssl
+import tarfile
+import time
+import unicodedata
+
+try:
+    from urllib.request import Request, urlopen
+except ImportError:  # Python 2
+    from urllib2 import Request, urlopen
+
+E2 = "/etc/enigma2"
+STATE = "/etc/enigma2/picons-tool.json"
+CACHE = "/tmp/picons-tool"
+LOG = "/tmp/picons-tool.log"
+UA = "PiconsTool/1.0 (Enigma2)"
+REPO = "picons/picons"
+RAW = "https://raw.githubusercontent.com/%s/master/build-source/" % REPO
+API = "https://api.github.com/repos/%s/releases/latest" % REPO
+PICON_DIRS = ("/usr/share/enigma2/picon", "/picon", "/media/hdd/picon", "/media/usb/picon",
+              "/media/mmc/picon", "/media/cf/picon", "/usr/share/enigma2/XPicons/picon")
+STYLES = {
+    "clair": "light.on.transparent",
+    "sombre": "dark.on.transparent",
+    "reflet": "dark.on.reflection",
+}
+IPTV_TYPES = ("4097", "5001", "5002", "5003", "8193", "8739")
+SUFFIX = re.compile(r"(uhd|fhd|hd|sd|4k|hevc|h265|raw|backup|tv)$")
+
+
+def log(msg):
+    try:
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+    except (IOError, OSError):
+        pass
+
+
+# ---------------------------------------------------------------- noms
+def snp(name):
+    """Nom de picon « SNP » comme Enigma2 : minuscules, a-z 0-9 seulement."""
+    if not name:
+        return ""
+    if not isinstance(name, type(u"")):
+        name = name.decode("utf-8", "ignore")
+    n = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").lower()
+    n = n.replace("&", "and").replace("+", "plus").replace("*", "star")
+    return re.sub("[^a-z0-9]", "", n)
+
+
+def name_keys(name):
+    """Variantes du nom à chercher dans l'index (sans HD, FHD, 4K…)."""
+    k = snp(name)
+    out = [k] if k else []
+    cur = k
+    for _ in range(3):
+        nxt = SUFFIX.sub("", cur)
+        if not nxt or nxt == cur:
+            break
+        out.append(nxt)
+        cur = nxt
+    return out
+
+
+def ref_fields(ref):
+    p = ref.split(":")
+    # Enigma2 écrit les références en hexadécimal majuscule (eServiceReference.toString)
+    return [x.upper() for x in p[:10]] if len(p) >= 10 else None
+
+
+def file_name(ref):
+    """Nom de fichier que getPiconName() d'Enigma2 cherche en premier."""
+    f = ref_fields(ref)
+    return "_".join(f) if f else None
+
+
+def lookup_names(ref):
+    """Noms que getPiconName() d'OpenATV essaie, dans le même ordre."""
+    f = ref_fields(ref)
+    if not f:
+        return []
+    out = ["_".join(f)]
+    if not f[6].endswith("0000"):
+        f[6] = f[6][:-4] + "0000"
+        out.append("_".join(f))
+    if f[0] != "1":
+        f[0] = "1"
+        out.append("_".join(f))
+    if f[2] != "1":
+        f[2] = "1"
+        out.append("_".join(f))
+    return out
+
+
+def name_lookups(name):
+    """Noms de fichier par nom de chaîne, comme getPiconName() d'OpenATV."""
+    if not name or "SID 0x" in name:
+        return []
+    utf8 = re.sub(r'[<>:"/\|?*\x00-\x1f]', "_", name).lower()
+    legacy = re.sub("[^a-z0-9]", "", utf8.replace("&", "and").replace("+", "plus").replace("*", "star"))
+    strip = lambda t: re.sub(r"(fhd|uhd|hd|sd|4k)$", "", t).strip()
+    return [x for x in (utf8, legacy, strip(utf8), strip(legacy)) if x and x != "__"]
+
+
+def index_key(ref):
+    """Clé de l'index picons/picons : SID_TSID_ONID_NS en hexa majuscule."""
+    f = ref_fields(ref)
+    if not f:
+        return None
+    try:
+        return "%X_%X_%X_%X" % tuple(int(x, 16) for x in f[3:7])
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------- chaînes
+def lamedb_names(e2=E2):
+    """{(sid, ns, tsid, onid): nom} depuis lamedb (v4) ou lamedb5."""
+    names = {}
+    p4 = os.path.join(e2, "lamedb")
+    p5 = os.path.join(e2, "lamedb5")
+    try:
+        if os.path.exists(p4):
+            with io.open(p4, encoding="utf-8", errors="ignore") as f:
+                lines = f.read().splitlines()
+            i = lines.index("services") + 1 if "services" in lines else len(lines)
+            while i + 1 < len(lines) and lines[i] != "end":
+                p = lines[i].split(":")
+                if len(p) >= 4:
+                    try:
+                        names[tuple(int(x, 16) for x in p[:4])] = lines[i + 1]
+                    except ValueError:
+                        pass
+                i += 3
+        elif os.path.exists(p5):
+            rx = re.compile(r'^s:([0-9a-f]+):([0-9a-f]+):([0-9a-f]+):([0-9a-f]+):[^,]*,"(.*?)"', re.I)
+            with io.open(p5, encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    m = rx.match(line)
+                    if m:
+                        names[tuple(int(m.group(k), 16) for k in range(1, 5))] = m.group(5)
+    except (IOError, OSError) as e:
+        log("lamedb: %s" % e)
+    return names
+
+
+def bouquet_files(e2=E2):
+    out = []
+    for kind in ("tv", "radio"):
+        top = os.path.join(e2, "bouquets." + kind)
+        if not os.path.exists(top):
+            continue
+        with io.open(top, encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                m = re.search(r'FROM BOUQUET "([^"]+)"', line)
+                if m and os.path.exists(os.path.join(e2, m.group(1))):
+                    out.append(os.path.join(e2, m.group(1)))
+    # sous-bouquets et bouquets non listés
+    for fn in sorted(os.listdir(e2)):
+        if fn.startswith("userbouquet.") and fn.endswith((".tv", ".radio")):
+            p = os.path.join(e2, fn)
+            if p not in out:
+                out.append(p)
+    return out
+
+
+def channels(e2=E2):
+    """Liste des chaînes uniques : dicts {ref, name, iptv, bouquet}."""
+    names = lamedb_names(e2)
+    seen = set()
+    out = []
+    for path in bouquet_files(e2):
+        try:
+            with io.open(path, encoding="utf-8", errors="ignore") as f:
+                lines = f.read().splitlines()
+        except (IOError, OSError):
+            continue
+        bq = ""
+        for i, line in enumerate(lines):
+            if line.startswith("#NAME "):
+                bq = line[6:].strip()
+            if not line.startswith("#SERVICE "):
+                continue
+            ref = line[9:].strip()
+            f = ref_fields(ref)
+            if not f or f[1] in ("64", "832", "320", "7") or ref.startswith("1:7:"):
+                continue  # séparateurs, marqueurs, sous-bouquets
+            key = ":".join(x.upper() for x in f)
+            if key in seen:
+                continue
+            seen.add(key)
+            desc = ""
+            if i + 1 < len(lines) and lines[i + 1].startswith("#DESCRIPTION"):
+                desc = lines[i + 1][13:].strip()
+            iptv = f[0] in IPTV_TYPES or "%3a//" in ref.lower() or "://" in ref
+            name = desc
+            if not name:
+                try:
+                    name = names.get((int(f[3], 16), int(f[6], 16), int(f[4], 16), int(f[5], 16)), "")
+                except ValueError:
+                    name = ""
+            if not name and len(ref.split(":")) > 11:
+                name = ref.split(":")[-1]
+            name = re.sub(u"[\u0080-\u009f]", u"", name).strip()
+            out.append({"ref": ":".join(f), "name": name, "iptv": iptv, "bouquet": bq})
+    return out
+
+
+# ---------------------------------------------------------------- picons présents
+def picon_dirs(extra=None):
+    out = []
+    for d in ([extra] if extra else []) + list(PICON_DIRS):
+        if d and os.path.isdir(d):
+            r = os.path.realpath(d)
+            if r not in [os.path.realpath(x) for x in out]:
+                out.append(d.rstrip("/"))
+    return out
+
+
+def existing(dirs):
+    have = set()
+    for d in dirs:
+        try:
+            for fn in os.listdir(d):
+                if fn.endswith(".png"):
+                    have.add(fn[:-4])
+        except OSError:
+            pass
+    return have
+
+
+def has_picon(ch, have):
+    for n in lookup_names(ch["ref"]):
+        if n in have:
+            return True
+    return any(n in have for n in name_lookups(ch["name"]))
+
+
+def target_size(folder):
+    """Taille des picons déjà présents dans le dossier (par défaut 400x240)."""
+    try:
+        from PIL import Image
+        for fn in sorted(os.listdir(folder))[:50]:
+            if fn.endswith(".png"):
+                try:
+                    return Image.open(os.path.join(folder, fn)).size
+                except Exception:
+                    continue
+    except (ImportError, OSError):
+        pass
+    return (400, 240)
+
+
+def text_files():
+    return set(load_state().get("text", []))
+
+
+def analyse(e2=E2, folder=None, replace_text=False):
+    dirs = picon_dirs(folder)
+    have = existing(dirs)
+    if replace_text:  # les picons texte comptent comme manquants pour chercher un vrai logo
+        have -= set(os.path.basename(p)[:-4] for p in text_files())
+    chans = channels(e2)
+    missing = [c for c in chans if not has_picon(c, have)]
+    return {
+        "dirs": dirs,
+        "total": len(chans),
+        "sat": sum(1 for c in chans if not c["iptv"]),
+        "iptv": sum(1 for c in chans if c["iptv"]),
+        "missing": missing,
+        "miss_sat": sum(1 for c in missing if not c["iptv"]),
+        "miss_iptv": sum(1 for c in missing if c["iptv"]),
+    }
+
+
+# ---------------------------------------------------------------- réseau
+def _ctx():
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+def http_open(url, timeout=30):
+    req = Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+    try:
+        return urlopen(req, timeout=timeout, context=_ctx())
+    except TypeError:
+        return urlopen(req, timeout=timeout)
+
+
+def http_get(url, timeout=30):
+    r = http_open(url, timeout)
+    try:
+        return r.read()
+    finally:
+        r.close()
+
+
+def cached(name, url, max_age=6 * 3600):
+    """Télécharge un petit fichier en le gardant 6 h dans /tmp."""
+    if not os.path.isdir(CACHE):
+        os.makedirs(CACHE)
+    path = os.path.join(CACHE, name)
+    if os.path.exists(path) and time.time() - os.path.getmtime(path) < max_age:
+        with open(path, "rb") as f:
+            return f.read()
+    data = http_get(url)
+    with open(path + ".tmp", "wb") as f:
+        f.write(data)
+    os.rename(path + ".tmp", path)
+    return data
+
+
+def load_index(name):
+    out = {}
+    for line in cached(name, RAW + name).decode("utf-8", "ignore").splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def latest_release(style):
+    """Version du jour et adresse de l'archive srp 220x132 du style choisi."""
+    info = json.loads(cached("release.json", API, 3 * 3600).decode("utf-8"))
+    want = "srp-full.220x132-190x102.%s_" % STYLES.get(style, style)
+    for a in info.get("assets", []):
+        n = a.get("name", "")
+        if n.startswith(want) and n.endswith(".symlink.tar.xz"):
+            return info.get("tag_name", ""), a["browser_download_url"], a.get("size", 0)
+    raise IOError("archive %s introuvable dans la version %s" % (want, info.get("tag_name")))
+
+
+# ---------------------------------------------------------------- correspondances
+def match(missing, srp_idx, snp_idx):
+    """{chaîne: logo} pour les chaînes trouvées dans l'index picons/picons."""
+    found = []
+    for ch in missing:
+        logo = None
+        if not ch["iptv"]:  # les numéros des chaînes IPTV sont inventés : on cherche par nom
+            k = index_key(ch["ref"])
+            if k and k not in srp_idx:
+                k = k[:-4] + "0000" if len(k) > 4 else k
+            if k and k in srp_idx:
+                logo = srp_idx[k]
+        if not logo:
+            for k in name_keys(ch["name"]):
+                if k in snp_idx:
+                    logo = snp_idx[k]
+                    break
+        if logo:
+            found.append((ch, logo))
+    return found
+
+
+# ---------------------------------------------------------------- images
+def fit(img, size):
+    """Logo centré dans un cadre transparent de la taille du dossier."""
+    from PIL import Image
+    img = img.convert("RGBA")
+    bbox = img.getbbox()
+    if bbox:
+        img = img.crop(bbox)
+    w, h = size
+    mw, mh = int(w * 0.92), int(h * 0.86)
+    r = min(float(mw) / img.size[0], float(mh) / img.size[1])
+    nw, nh = max(1, int(img.size[0] * r)), max(1, int(img.size[1] * r))
+    try:
+        rs = Image.Resampling.LANCZOS
+    except AttributeError:
+        rs = Image.LANCZOS
+    img = img.resize((nw, nh), rs)
+    out = Image.new("RGBA", size, (0, 0, 0, 0))
+    out.paste(img, ((w - nw) // 2, (h - nh) // 2), img)
+    return out
+
+
+FONTS = ("/usr/share/fonts/Roboto-Bold.ttf", "/usr/share/fonts/LiberationSans-Bold.ttf",
+         "/usr/share/fonts/DejaVuSans-Bold.ttf", "/usr/share/fonts/DejaVuSans.ttf")
+
+
+def text_picon(name, size):
+    """Picon texte (nom de la chaîne) quand aucun logo n'existe."""
+    from PIL import Image, ImageDraw, ImageFont
+    w, h = size
+    out = Image.new("RGBA", size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(out)
+    m = int(h * 0.06)
+    try:
+        d.rounded_rectangle((m, m, w - m, h - m), radius=int(h * 0.12), fill=(16, 29, 54, 235), outline=(56, 189, 248, 255), width=max(2, h // 60))
+    except AttributeError:
+        d.rectangle((m, m, w - m, h - m), fill=(16, 29, 54, 235))
+    text = re.sub(r"\s+", " ", name or "?").strip()[:40]
+    font_path = next((p for p in FONTS if os.path.exists(p)), None)
+    words = text.split(" ")
+    best = None
+    for fs in range(int(h * 0.30), int(h * 0.09), -2):
+        font = ImageFont.truetype(font_path, fs) if font_path else ImageFont.load_default()
+        lines, cur = [], ""
+        for wd in words:
+            t = (cur + " " + wd).strip()
+            if d.textlength(t, font=font) <= w - 6 * m or not cur:
+                cur = t
+            else:
+                lines.append(cur)
+                cur = wd
+        lines.append(cur)
+        if len(lines) <= 3 and all(d.textlength(l, font=font) <= w - 6 * m for l in lines) and len(lines) * fs * 1.15 <= h - 6 * m:
+            best = (font, lines, fs)
+            break
+    if not best:
+        font = ImageFont.truetype(font_path, int(h * 0.09)) if font_path else ImageFont.load_default()
+        best = (font, [text[:18]], int(h * 0.09))
+    font, lines, fs = best
+    lh = int(fs * 1.15)
+    y = (h - lh * len(lines)) // 2
+    for l in lines:
+        tw = d.textlength(l, font=font)
+        d.text(((w - tw) / 2, y), l, font=font, fill=(241, 245, 249, 255))
+        y += lh
+    return out
+
+
+# ---------------------------------------------------------------- état / annulation
+def load_state():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (IOError, OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.rename(tmp, STATE)
+
+
+def undo_last():
+    """Supprime les picons ajoutés par la dernière mise à jour (et seulement eux)."""
+    st = load_state()
+    files = st.get("last_added", [])
+    n = 0
+    for p in files:
+        if os.path.isfile(p) and "/picon" in p:
+            try:
+                os.remove(p)
+                n += 1
+            except OSError:
+                pass
+    st["last_added"] = []
+    st["text"] = [t for t in st.get("text", []) if os.path.exists(t)]
+    st.setdefault("history", []).append({"time": int(time.time()), "undo": n})
+    st["history"] = st["history"][-20:]
+    save_state(st)
+    return n
+
+
+# ---------------------------------------------------------------- mise à jour
+class Stop(Exception):
+    pass
+
+
+def update(folder=None, style="clair", text_fallback=True, e2=E2, progress=None, stop=None):
+    """Complète les picons manquants. Retourne un résumé (dict).
+
+    progress(texte, fraction) est appelé régulièrement ; stop() -> True arrête proprement.
+    Les picons existants ne sont jamais remplacés.
+    """
+    def say(txt, frac):
+        log(txt)
+        if progress:
+            progress(txt, frac)
+        if stop and stop():
+            raise Stop()
+
+    t0 = time.time()
+    dirs = picon_dirs(folder)
+    if not dirs:
+        folder = folder or "/usr/share/enigma2/picon"
+        os.makedirs(folder)
+        dirs = [folder]
+    dest = folder if folder and os.path.isdir(folder) else dirs[0]
+    size = target_size(dest)
+    say(u"Analyse des chaînes…", 0.02)
+    a = analyse(e2, dest, replace_text=True)
+    missing = a["missing"]
+    texts = text_files()
+    res = {"before": len(missing), "upgraded": 0, "logos": 0, "text": 0, "dest": dest, "size": "%dx%d" % size,
+           "version": "", "left": [], "seconds": 0}
+    if not missing:
+        res["seconds"] = int(time.time() - t0)
+        return res
+
+    say(u"Lecture de l'index picons/picons…", 0.05)
+    srp_idx = load_index("srp.index")
+    snp_idx = load_index("snp.index")
+    pairs = match(missing, srp_idx, snp_idx)
+    need = {}
+    for ch, logo in pairs:
+        need.setdefault(logo, []).append(ch)
+    log("%d manquants, %d trouvés dans l'index, %d logos" % (len(missing), len(pairs), len(need)))
+
+    added = []
+    done = set()
+    if need:
+        tag, url, total = latest_release(style)
+        res["version"] = tag
+        say(u"Téléchargement des logos du %s…" % tag[:10], 0.08)
+        resp = http_open(url, 60)
+        counter = {"n": 0}
+
+        class Counting(object):
+            def __init__(self, f):
+                self.f = f
+
+            def read(self, n=-1):
+                b = self.f.read(n)
+                counter["n"] += len(b)
+                return b
+
+        from PIL import Image
+        last = 0
+        try:
+            with tarfile.open(fileobj=Counting(resp), mode="r|xz") as tar:
+                for m in tar:
+                    if counter["n"] - last > 512 * 1024:
+                        last = counter["n"]
+                        frac = 0.08 + 0.8 * (float(counter["n"]) / total if total else 0)
+                        say(u"Téléchargement : %d / %d Mo — %d logos ajoutés" % (counter["n"] >> 20, total >> 20, len(added)), min(frac, 0.88))
+                    if not m.isfile() or "/logos/" not in m.name:
+                        continue
+                    logo = m.name.rsplit("/", 1)[-1][:-4]
+                    if logo not in need:
+                        continue
+                    data = tar.extractfile(m).read()
+                    try:
+                        img = fit(Image.open(io.BytesIO(data)), size)
+                    except Exception as e:
+                        log("logo %s illisible : %s" % (logo, e))
+                        continue
+                    for ch in need[logo]:
+                        p = os.path.join(dest, file_name(ch["ref"]) + ".png")
+                        if os.path.exists(p) and p not in texts:
+                            continue  # jamais remplacer un picon qui n'est pas à nous
+                        if p in texts:
+                            texts.discard(p)
+                            res["upgraded"] = res.get("upgraded", 0) + 1
+                        img.save(p + ".tmp", "PNG", optimize=False)
+                        os.rename(p + ".tmp", p)
+                        added.append(p)
+                        done.add(ch["ref"])
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+    res["logos"] = len(added)
+
+    left = [c for c in missing if c["ref"] not in done]
+    if text_fallback and left:
+        n = 0
+        for i, ch in enumerate(left):
+            if i % 25 == 0:
+                say(u"Picons texte : %d / %d" % (i, len(left)), 0.9 + 0.09 * i / len(left))
+            if not ch["name"]:
+                continue
+            p = os.path.join(dest, file_name(ch["ref"]) + ".png")
+            if os.path.exists(p):
+                done.add(ch["ref"])  # déjà un picon texte
+                continue
+            texts.add(p)
+            text_picon(ch["name"], size).save(p + ".tmp", "PNG")
+            os.rename(p + ".tmp", p)
+            added.append(p)
+            done.add(ch["ref"])
+            n += 1
+        res["text"] = n
+    res["left"] = [c for c in missing if c["ref"] not in done]
+
+    st = load_state()
+    st["text"] = sorted(t for t in texts if os.path.exists(t))
+    st["last_added"] = added
+    st["last_run"] = int(time.time())
+    st["last_version"] = res["version"]
+    st.setdefault("history", []).append({"time": int(time.time()), "logos": res["logos"], "text": res["text"], "version": res["version"]})
+    st["history"] = st["history"][-20:]
+    save_state(st)
+    res["seconds"] = int(time.time() - t0)
+    say(u"Terminé", 1.0)
+    return res
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "analyse":
+        a = analyse()
+        print("dossiers", a["dirs"], "chaines", a["total"], "sat", a["sat"], "iptv", a["iptv"],
+              "manquants sat", a["miss_sat"], "iptv", a["miss_iptv"])
+    elif len(sys.argv) > 1 and sys.argv[1] == "match":
+        a = analyse()
+        pairs = match(a["missing"], load_index("srp.index"), load_index("snp.index"))
+        print("trouvés", len(pairs), "sur", len(a["missing"]),
+              "sat", sum(1 for c, _ in pairs if not c["iptv"]), "iptv", sum(1 for c, _ in pairs if c["iptv"]))
+    elif len(sys.argv) > 1 and sys.argv[1] == "undo":
+        print("supprimés", undo_last())
+    else:
+        print("usage: engine.py analyse|match|undo")
