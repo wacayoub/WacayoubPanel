@@ -488,6 +488,50 @@ class Stop(Exception):
     pass
 
 
+FALLBACK = ("/usr/share/enigma2/picon", "/picon")
+
+
+class Writer(object):
+    """Écrit les picons ; si le dossier est plein (clé FAT32 : ~65 000 entrées
+    par dossier, ou disque plein), continue dans un autre dossier de picons."""
+
+    def __init__(self, dest):
+        self.dest = dest
+        self.dirs = [dest] + [d for d in FALLBACK if os.path.realpath(d) != os.path.realpath(dest)]
+
+    def find(self, name):
+        for d in self.dirs:
+            p = os.path.join(d, name)
+            if os.path.isfile(p):
+                return p
+        return None
+
+    def save(self, img, name, where=None):
+        while True:
+            p = where or os.path.join(self.dest, name)
+            try:
+                if not os.path.isdir(os.path.dirname(p)):
+                    os.makedirs(os.path.dirname(p))
+                img.save(p + ".tmp", "PNG")
+                os.rename(p + ".tmp", p)
+                return p
+            except (IOError, OSError) as e:
+                try:
+                    os.remove(p + ".tmp")
+                except OSError:
+                    pass
+                if getattr(e, "errno", 0) not in (28, 27, 31, 30) or where:
+                    if where:  # remplacement impossible sur place : écrire ailleurs
+                        where = None
+                        continue
+                    raise
+                nxt = self.dirs.index(self.dest) + 1
+                if nxt >= len(self.dirs):
+                    raise
+                log("%s plein (%s), suite dans %s" % (self.dest, e, self.dirs[nxt]))
+                self.dest = self.dirs[nxt]
+
+
 def update(folder=None, style="clair", text_fallback=True, e2=E2, progress=None, stop=None):
     """Complète les picons manquants. Retourne un résumé (dict).
 
@@ -530,89 +574,94 @@ def update(folder=None, style="clair", text_fallback=True, e2=E2, progress=None,
 
     added = []
     done = set()
-    if need:
-        tag, url, total = latest_release(style)
-        res["version"] = tag
-        say(u"Téléchargement des logos du %s…" % tag[:10], 0.08)
-        resp = http_open(url, 60)
-        counter = {"n": 0}
+    out = Writer(dest)
 
-        class Counting(object):
-            def __init__(self, f):
-                self.f = f
+    def finish():
+        st = load_state()
+        st["text"] = sorted(t for t in texts if os.path.exists(t))
+        if added:  # une mise à jour qui n'ajoute rien garde l'annulation précédente
+            st["last_added"] = added
+        st["last_run"] = int(time.time())
+        st["last_version"] = res["version"]
+        st.setdefault("history", []).append({"time": int(time.time()), "logos": res["logos"], "text": res["text"], "version": res["version"]})
+        st["history"] = st["history"][-20:]
+        save_state(st)
 
-            def read(self, n=-1):
-                b = self.f.read(n)
-                counter["n"] += len(b)
-                return b
+    try:
+        if need:
+            tag, url, total = latest_release(style)
+            res["version"] = tag
+            say(u"Téléchargement des logos du %s…" % tag[:10], 0.08)
+            resp = http_open(url, 60)
+            counter = {"n": 0}
 
-        from PIL import Image
-        last = 0
-        try:
-            with tarfile.open(fileobj=Counting(resp), mode="r|xz") as tar:
-                for m in tar:
-                    if counter["n"] - last > 512 * 1024:
-                        last = counter["n"]
-                        frac = 0.08 + 0.8 * (float(counter["n"]) / total if total else 0)
-                        say(u"Téléchargement : %d / %d Mo — %d logos ajoutés" % (counter["n"] >> 20, total >> 20, len(added)), min(frac, 0.88))
-                    if not m.isfile() or "/logos/" not in m.name:
-                        continue
-                    logo = m.name.rsplit("/", 1)[-1][:-4]
-                    if logo not in need:
-                        continue
-                    data = tar.extractfile(m).read()
-                    try:
-                        img = fit(Image.open(io.BytesIO(data)), size)
-                    except Exception as e:
-                        log("logo %s illisible : %s" % (logo, e))
-                        continue
-                    for ch in need[logo]:
-                        p = os.path.join(dest, file_name(ch["ref"]) + ".png")
-                        if os.path.exists(p) and p not in texts:
-                            continue  # jamais remplacer un picon qui n'est pas à nous
-                        if p in texts:
-                            texts.discard(p)
-                            res["upgraded"] = res.get("upgraded", 0) + 1
-                        img.save(p + ".tmp", "PNG", optimize=False)
-                        os.rename(p + ".tmp", p)
-                        added.append(p)
-                        done.add(ch["ref"])
-        finally:
+            class Counting(object):
+                def __init__(self, f):
+                    self.f = f
+
+                def read(self, n=-1):
+                    b = self.f.read(n)
+                    counter["n"] += len(b)
+                    return b
+
+            from PIL import Image
+            last = 0
             try:
-                resp.close()
-            except Exception:
-                pass
-    res["logos"] = len(added)
+                with tarfile.open(fileobj=Counting(resp), mode="r|xz") as tar:
+                    for m in tar:
+                        if counter["n"] - last > 512 * 1024:
+                            last = counter["n"]
+                            frac = 0.08 + 0.8 * (float(counter["n"]) / total if total else 0)
+                            say(u"Téléchargement : %d / %d Mo — %d logos ajoutés" % (counter["n"] >> 20, total >> 20, res["logos"]), min(frac, 0.88))
+                        if not m.isfile() or "/logos/" not in m.name:
+                            continue
+                        logo = m.name.rsplit("/", 1)[-1][:-4]
+                        if logo not in need:
+                            continue
+                        data = tar.extractfile(m).read()
+                        try:
+                            img = fit(Image.open(io.BytesIO(data)), size)
+                        except Exception as e:
+                            log("logo %s illisible : %s" % (logo, e))
+                            continue
+                        for ch in need[logo]:
+                            name = file_name(ch["ref"]) + ".png"
+                            old = out.find(name)
+                            if old and old not in texts:
+                                continue  # jamais remplacer un picon qui n'est pas à nous
+                            if old:
+                                texts.discard(old)
+                                res["upgraded"] += 1
+                            p = out.save(img, name, old)
+                            added.append(p)
+                            res["logos"] += 1
+                            done.add(ch["ref"])
+            finally:
+                try:
+                    resp.close()
+                except Exception:
+                    pass
 
-    left = [c for c in missing if c["ref"] not in done]
-    if text_fallback and left:
-        n = 0
-        for i, ch in enumerate(left):
-            if i % 25 == 0:
-                say(u"Picons texte : %d / %d" % (i, len(left)), 0.9 + 0.09 * i / len(left))
-            if not ch["name"]:
-                continue
-            p = os.path.join(dest, file_name(ch["ref"]) + ".png")
-            if os.path.exists(p):
-                done.add(ch["ref"])  # déjà un picon texte
-                continue
-            texts.add(p)
-            text_picon(ch["name"], size).save(p + ".tmp", "PNG")
-            os.rename(p + ".tmp", p)
-            added.append(p)
-            done.add(ch["ref"])
-            n += 1
-        res["text"] = n
-    res["left"] = [c for c in missing if c["ref"] not in done]
-
-    st = load_state()
-    st["text"] = sorted(t for t in texts if os.path.exists(t))
-    st["last_added"] = added
-    st["last_run"] = int(time.time())
-    st["last_version"] = res["version"]
-    st.setdefault("history", []).append({"time": int(time.time()), "logos": res["logos"], "text": res["text"], "version": res["version"]})
-    st["history"] = st["history"][-20:]
-    save_state(st)
+        left = [c for c in missing if c["ref"] not in done]
+        if text_fallback and left:
+            for i, ch in enumerate(left):
+                if i % 25 == 0:
+                    say(u"Picons texte : %d / %d" % (i, len(left)), 0.9 + 0.09 * i / len(left))
+                if not ch["name"]:
+                    continue
+                name = file_name(ch["ref"]) + ".png"
+                if out.find(name):
+                    done.add(ch["ref"])  # déjà un picon texte
+                    continue
+                p = out.save(text_picon(ch["name"], size), name)
+                texts.add(p)
+                added.append(p)
+                done.add(ch["ref"])
+                res["text"] += 1
+        res["left"] = [c for c in missing if c["ref"] not in done]
+        res["dest"] = out.dest
+    finally:
+        finish()  # même après une erreur : l'annulation (BLEU) connaît tous les fichiers ajoutés
     res["seconds"] = int(time.time() - t0)
     say(u"Terminé", 1.0)
     return res

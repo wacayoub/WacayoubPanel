@@ -52,7 +52,7 @@ CHAINES = {
 }
 PICONSTOOL = {
     "Package": "enigma2-plugin-extensions-piconstool",
-    "Version": "1.0.1",
+    "Version": "1.0.2",
     "Description": "Picons Tool: adds the missing picons (logos from the picons/picons project, GPL-3.0)",
     "Section": "extra",
     "Priority": "optional",
