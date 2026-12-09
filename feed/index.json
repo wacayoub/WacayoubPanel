@@ -1,7 +1,7 @@
 {
  "name": "Wacayoub Panel",
  "format": 1,
- "updated": "2026-12-08",
+ "updated": "2026-12-09",
  "repo": "https://github.com/wacayoub/WacayoubPanel",
  "categories": [
   {
@@ -142,6 +142,17 @@
    "depends": "python3, python3-requests, python3-asyncio, python3-compression, python3-datetime, python3-difflib, python3-email, python3-html, python3-io, python3-json, python3-logging, python3-math, python3-xml",
    "provides": []
   },
+  "enigma2-plugin-extensions-footalerts": {
+   "version": "2.1",
+   "arch": "all",
+   "file": "enigma2-plugin-extensions-footalerts_2.1_all.ipk",
+   "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-footalerts_2.1_all.ipk",
+   "sha256": "0c6dea41eda8ff7a01f0b52c79f981283a45fd1b398d1ed43a6435bae68240a0",
+   "size": 500040,
+   "installed_size": 0,
+   "depends": "enigma2",
+   "provides": []
+  },
   "enigma2-plugin-extensions-ipaudiopro": {
    "version": "2026.11.22",
    "arch": "all",
@@ -224,8 +235,8 @@
    "arch": "all",
    "file": "enigma2-plugin-extensions-piconstool_1.0.2_all.ipk",
    "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-piconstool_1.0.2_all.ipk",
-   "sha256": "79d071ad84cf6bc28b7fc0e186c108b3422f56ff80d078514234c99a7e231eb7",
-   "size": 15820,
+   "sha256": "c7fba849693b43576bd06d84f7e37fc4ac7ccea7e0a339e2ea9ba0a2574730b3",
+   "size": 15822,
    "installed_size": 41,
    "depends": "enigma2, python3-core, python3-json, python3-pillow, python3-compression",
    "provides": []
@@ -279,8 +290,8 @@
    "arch": "all",
    "file": "enigma2-plugin-extensions-wacayoubchaines_1.2.0_all.ipk",
    "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubchaines_1.2.0_all.ipk",
-   "sha256": "093b212f8f73869dc49756af97812449f68a2f879f6abc7fca1634bc095912df",
-   "size": 68192,
+   "sha256": "902e90e9d66ba3a2f67ae083a32bc094f93cf262cf33d3f4009b0b339a9cf3ae",
+   "size": 68188,
    "installed_size": 138,
    "depends": "enigma2, python3-core, python3-json",
    "provides": []
@@ -290,7 +301,7 @@
    "arch": "all",
    "file": "enigma2-plugin-extensions-wacayoubpanel_2.7.1_all.ipk",
    "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.7.1_all.ipk",
-   "sha256": "e8cf74dadabe57afaf705902b4516db32c6dc673ba6c48378f5d4959e8641d8e",
+   "sha256": "91877926d47fc2c43461cc26b5ae5007f887cd0f7afb850d584094248041e34f",
    "size": 1412942,
    "installed_size": 1649,
    "depends": "enigma2, python3-core, python3-json",
@@ -757,6 +768,20 @@
    "description": "Picons Tool : trouve les chaînes (satellite et IPTV) sans picon et télécharge seulement les logos qui manquent depuis le projet picons/picons (mis à jour chaque jour). Picon texte pour les chaînes sans logo, remplacé par le vrai logo dès qu'il existe. Ne remplace jamais vos picons. Mise à jour automatique possible, annulable.",
    "packages": [
     "enigma2-plugin-extensions-piconstool"
+   ],
+   "requires": {
+    "python": "3.9"
+   }
+  },
+  {
+   "id": "footalerts",
+   "name": "Foot en direct",
+   "category": "tools",
+   "type": "plugin",
+   "summary": "Scores en direct, alertes buts et chaînes qui diffusent chaque match",
+   "description": "Foot en direct : scores en direct de 14 compétitions, favoris, alertes (but, carton rouge, mi-temps…). Pour chaque match, la liste des chaînes qui le diffusent (LiveOnSat) avec zap direct, une page Chaînes avec picons, et un bouquet « Foot du jour » (matchs du jour et du lendemain) mis à jour tout seul. Fenêtre réductible pour voir le match en même temps.",
+   "packages": [
+    "enigma2-plugin-extensions-footalerts"
    ],
    "requires": {
     "python": "3.9"

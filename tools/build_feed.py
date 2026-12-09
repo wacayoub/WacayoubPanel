@@ -154,6 +154,13 @@ ITEMS = [
                     "depuis le projet picons/picons (mis à jour chaque jour). Picon texte pour les chaînes sans logo, remplacé "
                     "par le vrai logo dès qu'il existe. Ne remplace jamais vos picons. Mise à jour automatique possible, annulable.",
      "packages": [P + "piconstool"]},
+    {"id": "footalerts", "name": "Foot en direct", "category": "tools", "type": "plugin",
+     "summary": "Scores en direct, alertes buts et chaînes qui diffusent chaque match",
+     "description": "Foot en direct : scores en direct de 14 compétitions, favoris, alertes (but, carton rouge, mi-temps…). "
+                    "Pour chaque match, la liste des chaînes qui le diffusent (LiveOnSat) avec zap direct, une page Chaînes "
+                    "avec picons, et un bouquet « Foot du jour » (matchs du jour et du lendemain) mis à jour tout seul. "
+                    "Fenêtre réductible pour voir le match en même temps.",
+     "packages": [P + "footalerts"]},
     {"id": "salaatneo", "name": "Salaat NEO", "category": "tools", "type": "plugin",
      "summary": "Horaires de prière, rappels et adhan",
      "description": "Salaat NEO : calendrier des prières et rappels visuels, avec les sons d'adhan.",
