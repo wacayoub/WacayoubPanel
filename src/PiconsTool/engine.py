@@ -71,6 +71,42 @@ def name_keys(name):
     return out
 
 
+
+# 1.0.3 : comparaison simplifiée des noms (aucune ressemblance approximative : trop d'erreurs)
+NOISE = set("hd fhd uhd sd 4k 8k hevc h265 h264 tv channel ch live backup raw the 1080 1080p 720 720p "
+            "50fps 60fps vip hq lq fps multi audio direct en eng".split())
+PREFIX = re.compile(r"^\s*([A-Za-z]{2,4})\s*[:|\-]\s+")   # « AR: », « FR | », « UK - »
+FEED = re.compile(r"(\bsid\b|0x[0-9a-f]+|^\d{4,5}[hv]\b|\bfeed\b|\btest\b)", re.I)
+
+
+def loose_key(name):
+    """Nom réduit à l'essentiel : « AR: Rotana Kids HD » -> « rotanakids ». Vide pour les flux techniques."""
+    if not name:
+        return ""
+    if not isinstance(name, type(u"")):
+        name = name.decode("utf-8", "ignore")
+    if FEED.search(name):
+        return ""
+    n = PREFIX.sub("", name)
+    n = unicodedata.normalize("NFKD", n).encode("ascii", "ignore").decode("ascii").lower()
+    n = n.replace("&", " and ").replace("+", " plus ")
+    toks = [t for t in re.split("[^a-z0-9]+", n) if t]
+    core = [t for t in toks if t not in NOISE]
+    k = "".join(core or toks)
+    return k if len(k) >= 2 else ""
+
+
+def loose_index(snp_idx):
+    """Index picons/picons avec aussi les clés sans HD/TV final."""
+    out = {}
+    for k, v in snp_idx.items():
+        out.setdefault(k, v)
+        lk = re.sub(r"(uhd|fhd|hd|sd|4k|hevc|tv)$", "", k)
+        if lk:
+            out.setdefault(lk, v)
+    return out
+
+
 def ref_fields(ref):
     p = ref.split(":")
     # Enigma2 écrit les références en hexadécimal majuscule (eServiceReference.toString)
@@ -346,10 +382,11 @@ def load_index(name):
     return out
 
 
-def latest_release(style):
-    """Version du jour et adresse de l'archive srp 220x132 du style choisi."""
+def latest_release(style, kind="srp"):
+    """Version du jour et adresse de l'archive 220x132 du style choisi.
+    kind « srp » (logos par référence, 25 Mo) ou « utf8snp » (logos par nom, 43 Mo, 1.0.3)."""
     info = json.loads(cached("release.json", API, 3 * 3600).decode("utf-8"))
-    want = "srp-full.220x132-190x102.%s_" % STYLES.get(style, style)
+    want = "%s-full.220x132-190x102.%s_" % (kind, STYLES.get(style, style))
     for a in info.get("assets", []):
         n = a.get("name", "")
         if n.startswith(want) and n.endswith(".symlink.tar.xz"):
@@ -361,6 +398,7 @@ def latest_release(style):
 def match(missing, srp_idx, snp_idx):
     """{chaîne: logo} pour les chaînes trouvées dans l'index picons/picons."""
     found = []
+    lidx = None
     for ch in missing:
         logo = None
         if not ch["iptv"]:  # les numéros des chaînes IPTV sont inventés : on cherche par nom
@@ -374,6 +412,12 @@ def match(missing, srp_idx, snp_idx):
                 if k in snp_idx:
                     logo = snp_idx[k]
                     break
+        if not logo:  # 1.0.3 : nom simplifié (sans « AR: », HD, TV, Channel…), égalité stricte seulement
+            k = loose_key(ch["name"])
+            if k:
+                if lidx is None:
+                    lidx = loose_index(snp_idx)
+                logo = lidx.get(k)
         if logo:
             found.append((ch, logo))
     return found
@@ -587,60 +631,69 @@ def update(folder=None, style="clair", text_fallback=True, e2=E2, progress=None,
         st["history"] = st["history"][-20:]
         save_state(st)
 
+    def pull(kind, want, f0, f1):
+        """Lit une archive picons/picons en flux et pose les logos de « want »."""
+        tag, url, total = latest_release(style, kind)
+        res["version"] = tag
+        say(u"Téléchargement des logos du %s…" % tag[:10], f0)
+        resp = http_open(url, 60)
+        counter = {"n": 0}
+
+        class Counting(object):
+            def __init__(self, f):
+                self.f = f
+
+            def read(self, n=-1):
+                b = self.f.read(n)
+                counter["n"] += len(b)
+                return b
+
+        from PIL import Image
+        last = 0
+        try:
+            with tarfile.open(fileobj=Counting(resp), mode="r|xz") as tar:
+                for m in tar:
+                    if counter["n"] - last > 512 * 1024:
+                        last = counter["n"]
+                        frac = f0 + (f1 - f0) * (float(counter["n"]) / total if total else 0)
+                        say(u"Téléchargement : %d / %d Mo — %d logos ajoutés" % (counter["n"] >> 20, total >> 20, res["logos"]), min(frac, f1))
+                    if not m.isfile() or "/logos/" not in m.name:
+                        continue
+                    logo = m.name.rsplit("/", 1)[-1][:-4]
+                    if logo not in want:
+                        continue
+                    data = tar.extractfile(m).read()
+                    try:
+                        img = fit(Image.open(io.BytesIO(data)), size)
+                    except Exception as e:
+                        log("logo %s illisible : %s" % (logo, e))
+                        continue
+                    for ch in want[logo]:
+                        name = file_name(ch["ref"]) + ".png"
+                        old = out.find(name)
+                        if old and old not in texts:
+                            continue  # jamais remplacer un picon qui n'est pas à nous
+                        if old:
+                            texts.discard(old)
+                            res["upgraded"] += 1
+                        p = out.save(img, name, old)
+                        added.append(p)
+                        res["logos"] += 1
+                        done.add(ch["ref"])
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+
     try:
         if need:
-            tag, url, total = latest_release(style)
-            res["version"] = tag
-            say(u"Téléchargement des logos du %s…" % tag[:10], 0.08)
-            resp = http_open(url, 60)
-            counter = {"n": 0}
-
-            class Counting(object):
-                def __init__(self, f):
-                    self.f = f
-
-                def read(self, n=-1):
-                    b = self.f.read(n)
-                    counter["n"] += len(b)
-                    return b
-
-            from PIL import Image
-            last = 0
-            try:
-                with tarfile.open(fileobj=Counting(resp), mode="r|xz") as tar:
-                    for m in tar:
-                        if counter["n"] - last > 512 * 1024:
-                            last = counter["n"]
-                            frac = 0.08 + 0.8 * (float(counter["n"]) / total if total else 0)
-                            say(u"Téléchargement : %d / %d Mo — %d logos ajoutés" % (counter["n"] >> 20, total >> 20, res["logos"]), min(frac, 0.88))
-                        if not m.isfile() or "/logos/" not in m.name:
-                            continue
-                        logo = m.name.rsplit("/", 1)[-1][:-4]
-                        if logo not in need:
-                            continue
-                        data = tar.extractfile(m).read()
-                        try:
-                            img = fit(Image.open(io.BytesIO(data)), size)
-                        except Exception as e:
-                            log("logo %s illisible : %s" % (logo, e))
-                            continue
-                        for ch in need[logo]:
-                            name = file_name(ch["ref"]) + ".png"
-                            old = out.find(name)
-                            if old and old not in texts:
-                                continue  # jamais remplacer un picon qui n'est pas à nous
-                            if old:
-                                texts.discard(old)
-                                res["upgraded"] += 1
-                            p = out.save(img, name, old)
-                            added.append(p)
-                            res["logos"] += 1
-                            done.add(ch["ref"])
-            finally:
-                try:
-                    resp.close()
-                except Exception:
-                    pass
+            pull("srp", need, 0.08, 0.5)
+            rest = dict((lg, [c for c in chs if c["ref"] not in done]) for lg, chs in need.items())
+            rest = dict((lg, chs) for lg, chs in rest.items() if chs)
+            if rest:  # 1.0.3 : logos trouvés par nom, absents de l'archive srp
+                log("%d logos encore à chercher dans l'archive par nom" % len(rest))
+                pull("utf8snp", rest, 0.5, 0.88)
 
         left = [c for c in missing if c["ref"] not in done]
         if text_fallback and left:

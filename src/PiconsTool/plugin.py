@@ -18,7 +18,7 @@ from Screens.Screen import Screen
 
 from . import engine as E
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 SC = (getDesktop(0).size().width() or 1920) / 1920.0
 
 config.plugins.piconstool = ConfigSubsection()

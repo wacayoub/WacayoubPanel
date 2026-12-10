@@ -1,7 +1,7 @@
 {
  "name": "Wacayoub Panel",
  "format": 1,
- "updated": "2026-12-09",
+ "updated": "2026-12-10",
  "repo": "https://github.com/wacayoub/WacayoubPanel",
  "categories": [
   {
@@ -231,13 +231,13 @@
    "provides": []
   },
   "enigma2-plugin-extensions-piconstool": {
-   "version": "1.0.2",
+   "version": "1.0.3",
    "arch": "all",
-   "file": "enigma2-plugin-extensions-piconstool_1.0.2_all.ipk",
-   "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-piconstool_1.0.2_all.ipk",
-   "sha256": "c7fba849693b43576bd06d84f7e37fc4ac7ccea7e0a339e2ea9ba0a2574730b3",
-   "size": 15822,
-   "installed_size": 41,
+   "file": "enigma2-plugin-extensions-piconstool_1.0.3_all.ipk",
+   "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-piconstool_1.0.3_all.ipk",
+   "sha256": "ab63e59663c3569ff2ceaba353ee9fd4948f32f4fa2c2e09c1a0972d52b5fb55",
+   "size": 16802,
+   "installed_size": 44,
    "depends": "enigma2, python3-core, python3-json, python3-pillow, python3-compression",
    "provides": []
   },
@@ -290,7 +290,7 @@
    "arch": "all",
    "file": "enigma2-plugin-extensions-wacayoubchaines_1.2.0_all.ipk",
    "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubchaines_1.2.0_all.ipk",
-   "sha256": "902e90e9d66ba3a2f67ae083a32bc094f93cf262cf33d3f4009b0b339a9cf3ae",
+   "sha256": "41984308df2320249f9027ec1b28c8069cd6e5d7b7e80a0351175172dfd120b5",
    "size": 68188,
    "installed_size": 138,
    "depends": "enigma2, python3-core, python3-json",
@@ -301,7 +301,7 @@
    "arch": "all",
    "file": "enigma2-plugin-extensions-wacayoubpanel_2.7.1_all.ipk",
    "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.7.1_all.ipk",
-   "sha256": "91877926d47fc2c43461cc26b5ae5007f887cd0f7afb850d584094248041e34f",
+   "sha256": "1f0957973447b26ee13f145a76fe7e3dc6d980560fa9b7b0bc81b937babd5b16",
    "size": 1412942,
    "installed_size": 1649,
    "depends": "enigma2, python3-core, python3-json",
