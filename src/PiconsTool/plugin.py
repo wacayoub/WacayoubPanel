@@ -18,7 +18,7 @@ from Screens.Screen import Screen
 
 from . import engine as E
 
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 SC = (getDesktop(0).size().width() or 1920) / 1920.0
 
 config.plugins.piconstool = ConfigSubsection()
@@ -101,6 +101,8 @@ def summary(res):
         t += u" (dont %d remplacent un picon texte)" % res["upgraded"]
     if res.get("tvlogos"):
         t += u", dont %d de tv-logos" % res["tvlogos"]
+    if res.get("iorg"):
+        t += u", %d de la base iptv-org" % res["iorg"]
     if res.get("text_removed"):
         t += u", %d picons texte retirés (sauvegardés)" % res["text_removed"]
     if res["left"]:
@@ -137,7 +139,7 @@ class PiconsTool(ConfigListScreen, Screen):
         Screen.__init__(self, session)
         ConfigListScreen.__init__(self, [], session=session)
         self.setTitle("Picons Tool")
-        self["ver"] = Label(u"v%s · logos picons/picons" % VERSION)
+        self["ver"] = Label(u"v%s · logos picons/picons, tv-logos, iptv-org" % VERSION)
         self["stats"] = Label(u"Analyse des chaînes…")
         self["status"] = Label(u"")
         self["bar"] = ProgressBar()

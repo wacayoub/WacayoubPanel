@@ -418,6 +418,90 @@ def tvlogos_index():
     return dict((k, list(v)[0]) for k, v in seen.items() if len(v) == 1)
 
 
+IORG_CHANNELS = "https://iptv-org.github.io/api/channels.json"
+IORG_LOGOS = "https://iptv-org.github.io/api/logos.json"
+NON_LATIN = re.compile(u"[Ѐ-ӿ؀-ۿ]")
+
+
+def iorg_key(name):
+    """Clé de nom pour la base iptv-org : garde le cyrillique et l'arabe (ce sont de vrais noms de chaîne)."""
+    if not name:
+        return ""
+    if not isinstance(name, type(u"")):
+        name = name.decode("utf-8", "ignore")
+    if FEED.search(name):
+        return ""
+    n = PREFIX.sub("", name)
+    if not NON_LATIN.search(n):
+        n = unicodedata.normalize("NFKD", n).encode("ascii", "ignore").decode("ascii")
+    n = n.lower().replace("&", " and ").replace("+", " plus ")
+    k = "".join(t for t in re.split(u"[^0-9a-zЀ-ӿ؀-ۿ]+", n) if t and t not in TV_NOISE)
+    return k if len(k) >= (3 if NON_LATIN.search(k) else 4) else ""  # « ANI », « ZOR » : trop court pour être sûr
+
+
+def iorg_index():
+    """1.0.5 : base ouverte iptv-org. clé -> (url, format), seulement les noms qui ne désignent qu'une chaîne."""
+    logos = {}
+    for lg in json.loads(cached("iorg-logos.json", IORG_LOGOS, 24 * 3600).decode("utf-8")):
+        if lg.get("feed") or not lg.get("url"):
+            continue
+        fmt = (lg.get("format") or "").upper()
+        if fmt == "SVG" or lg["url"].lower().split("?")[0].endswith(".svg"):
+            continue  # PIL ne lit pas le SVG
+        c = lg.get("channel")
+        if (lg.get("width") or 0) >= (logos.get(c, {}).get("width") or 0):
+            logos[c] = lg
+    seen = {}
+    for c in json.loads(cached("iorg-channels.json", IORG_CHANNELS, 24 * 3600).decode("utf-8")):
+        if c.get("closed") or c.get("is_nsfw") or c.get("id") not in logos:
+            continue
+        for n in [c.get("name")] + list(c.get("alt_names") or []):
+            k = iorg_key(n)
+            if k:
+                seen.setdefault(k, set()).add(c["id"])
+    out = {}
+    for k, ids in seen.items():
+        if len(ids) == 1:
+            lg = logos[list(ids)[0]]
+            out[k] = (lg["url"], (lg.get("format") or "").upper())
+    return out
+
+
+def iorg_image(data, fmt):
+    """Logo lisible et pas une photo ; logos sombres éclaircis pour les skins sombres (style clair)."""
+    from PIL import Image
+    img = Image.open(io.BytesIO(data))
+    img.load()
+    if min(img.size) < 40:
+        return None
+    img = img.convert("RGBA")
+    if fmt == "JPEG" and img.getchannel("A").getextrema()[0] == 255 and abs(float(img.size[0]) / img.size[1] - 1) < 0.15:
+        return None  # vignette carrée opaque : souvent une photo, pas un logo
+    return img
+
+
+def lighten_dark(img):
+    """Logo presque tout noir/gris foncé : invisible sur fond sombre -> on le passe en blanc."""
+    px = img.load()
+    w, h = img.size
+    op = dark = 0
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a > 128:
+                op += 1
+                if r + g + b < 210:
+                    dark += 1
+    if not op or dark < 0.6 * op:
+        return img
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a and r + g + b < 210 and max(r, g, b) - min(r, g, b) < 60:
+                px[x, y] = (240, 240, 245, a)
+    return img
+
+
 TEXT_BACKUP = "/home/root/backup-picons/text-cards"
 
 
@@ -662,7 +746,7 @@ def update(folder=None, style="clair", text_fallback=False, e2=E2, progress=None
     missing = a["missing"]
     texts = text_files()
     res = {"before": len(missing), "upgraded": 0, "logos": 0, "text": 0, "dest": dest, "size": "%dx%d" % size,
-           "version": "", "left": [], "seconds": 0, "tvlogos": 0, "text_removed": 0}
+           "version": "", "left": [], "seconds": 0, "tvlogos": 0, "iorg": 0, "text_removed": 0}
     if not missing:
         res["seconds"] = int(time.time() - t0)
         return res
@@ -793,6 +877,42 @@ def update(folder=None, style="clair", text_fallback=False, e2=E2, progress=None
                 raise
             except Exception as e:
                 log("tv-logos indisponible : %s" % e)
+            left = [c for c in missing if c["ref"] not in done]
+        if left:  # 1.0.5 : 4e source, base ouverte iptv-org (vrais logos, jamais de texte)
+            try:
+                say(u"Recherche dans la base iptv-org…", 0.94)
+                idx = iorg_index()
+                want = {}
+                for ch in left:
+                    hit = idx.get(iorg_key(ch["name"]))
+                    if hit:
+                        want.setdefault(hit, []).append(ch)
+                for i, ((url, fmt), chs) in enumerate(sorted(want.items())):
+                    say(u"iptv-org : %d / %d" % (i, len(want)), 0.94 + 0.05 * i / max(1, len(want)))
+                    try:
+                        src = iorg_image(http_get(url, 20), fmt)
+                        if src is None:
+                            continue
+                        img = lighten_dark(fit(src, size)) if style == "clair" else fit(src, size)
+                    except Exception as e:
+                        log("iptv-org logo illisible pour %s : %s" % (chs[0]["name"], e))
+                        continue
+                    for ch in chs:
+                        name = file_name(ch["ref"]) + ".png"
+                        old = out.find(name)
+                        if old and old not in texts:
+                            continue
+                        if old:
+                            texts.discard(old)
+                            res["upgraded"] += 1
+                        added.append(out.save(img, name, old))
+                        res["logos"] += 1
+                        res["iorg"] += 1
+                        done.add(ch["ref"])
+            except Stop:
+                raise
+            except Exception as e:
+                log("iptv-org indisponible : %s" % e)
             left = [c for c in missing if c["ref"] not in done]
         if not text_fallback:
             res["text_removed"] = drop_text(texts, added)
