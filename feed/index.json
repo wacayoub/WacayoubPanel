@@ -143,12 +143,12 @@
    "provides": []
   },
   "enigma2-plugin-extensions-footalerts": {
-   "version": "3.3",
+   "version": "3.4",
    "arch": "all",
-   "file": "enigma2-plugin-extensions-footalerts_3.3_all.ipk",
-   "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-footalerts_3.3_all.ipk",
-   "sha256": "52d924c8cac46c510987a730ee90110f9f81f6c1cfb2c863dbdf73d6d752b739",
-   "size": 1612886,
+   "file": "enigma2-plugin-extensions-footalerts_3.4_all.ipk",
+   "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-footalerts_3.4_all.ipk",
+   "sha256": "d29320519455d29fc5273ef66f0d16de6a39f4d2d8dda30fb01735574816343d",
+   "size": 1613586,
    "installed_size": 0,
    "depends": "enigma2",
    "provides": []
