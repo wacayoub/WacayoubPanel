@@ -231,13 +231,13 @@
    "provides": []
   },
   "enigma2-plugin-extensions-piconstool": {
-   "version": "1.0.3",
+   "version": "1.0.4",
    "arch": "all",
-   "file": "enigma2-plugin-extensions-piconstool_1.0.3_all.ipk",
-   "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-piconstool_1.0.3_all.ipk",
-   "sha256": "bff1d560919bb4c744b997a69ad2e70c9eae14c4a074797f1a2505c09f793c12",
-   "size": 16666,
-   "installed_size": 43,
+   "file": "enigma2-plugin-extensions-piconstool_1.0.4_all.ipk",
+   "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-piconstool_1.0.4_all.ipk",
+   "sha256": "49246cd389db9cddd0c27507e1249806f090e18812a6c899623ebf182728f602",
+   "size": 17806,
+   "installed_size": 47,
    "depends": "enigma2, python3-core, python3-json, python3-pillow, python3-compression",
    "provides": []
   },
@@ -290,8 +290,8 @@
    "arch": "all",
    "file": "enigma2-plugin-extensions-wacayoubchaines_1.2.0_all.ipk",
    "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubchaines_1.2.0_all.ipk",
-   "sha256": "3959480f71b0f754bdd177594ee4391335f4494667515f549de7fa953f8236af",
-   "size": 68188,
+   "sha256": "195c8c913593992577dc4626ba1338a8c8ea1371aaefde910c8d767c056cb9bb",
+   "size": 68192,
    "installed_size": 138,
    "depends": "enigma2, python3-core, python3-json",
    "provides": []
@@ -301,8 +301,8 @@
    "arch": "all",
    "file": "enigma2-plugin-extensions-wacayoubpanel_2.7.1_all.ipk",
    "url": "https://github.com/wacayoub/WacayoubPanel/releases/download/packages/enigma2-plugin-extensions-wacayoubpanel_2.7.1_all.ipk",
-   "sha256": "b2f9f04366726f4a1ddc8ab06f80e611d81e212bb314db22948f91cf50ffb32f",
-   "size": 1412944,
+   "sha256": "9cdecdc043904a87ff00daae549173867d88a1508231255b5a0da36e62bb694d",
+   "size": 1412940,
    "installed_size": 1649,
    "depends": "enigma2, python3-core, python3-json",
    "provides": []

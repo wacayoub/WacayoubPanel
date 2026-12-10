@@ -382,6 +382,66 @@ def load_index(name):
     return out
 
 
+# 1.0.4 : 3e source, dépôt tv-logo/tv-logos (logos par pays, par nom de chaîne). Règles strictes :
+# nom de chaîne en lettres latines, mêmes mots que le fichier (seuls HD/4K/TV/Channel ignorés),
+# un seul fichier possible (sinon on ne devine pas le pays), clé d'au moins 6 caractères.
+TVLOGOS_TREE = "https://api.github.com/repos/tv-logo/tv-logos/git/trees/main?recursive=1"
+TVLOGOS_RAW = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/"
+TV_NOISE = set("hd fhd uhd sd 4k tv channel".split())
+
+
+def strict_key(name):
+    if not name:
+        return ""
+    if not isinstance(name, type(u"")):
+        name = name.decode("utf-8", "ignore")
+    if FEED.search(name) or re.search(u"[^\x00-ɏ]", name):  # cyrillique, arabe… : le nom latin du fichier ne prouve rien
+        return ""
+    n = unicodedata.normalize("NFKD", PREFIX.sub("", name)).encode("ascii", "ignore").decode("ascii").lower()
+    n = n.replace("&", " and ").replace("+", " plus ")
+    k = "".join(t for t in re.split("[^a-z0-9]+", n) if t and t not in TV_NOISE)
+    return k if len(k) >= 6 else ""
+
+
+def tvlogos_index():
+    """clé -> chemin, seulement les clés qui ne désignent qu'un seul fichier."""
+    tree = json.loads(cached("tvlogos-tree.json", TVLOGOS_TREE, 24 * 3600).decode("utf-8"))
+    seen = {}
+    for e in tree.get("tree", []):
+        p = e.get("path", "")
+        if not p.startswith("countries/") or not p.endswith(".png") or "/hd/" in p:
+            continue
+        base = re.sub(r"-[a-z]{2,3}$", "", p.rsplit("/", 1)[-1][:-4])
+        k = strict_key(base.replace("-", " "))
+        if k:
+            seen.setdefault(k, set()).add(p)
+    return dict((k, list(v)[0]) for k, v in seen.items() if len(v) == 1)
+
+
+TEXT_BACKUP = "/home/root/backup-picons/text-cards"
+
+
+def drop_text(texts, added):
+    """1.0.4 : plus de picons texte. Les anciens sont déplacés (pas effacés) dans TEXT_BACKUP."""
+    n = 0
+    for p in sorted(texts):
+        if not os.path.isfile(p) or "/picon" not in p:
+            continue
+        try:
+            if not os.path.isdir(TEXT_BACKUP):
+                os.makedirs(TEXT_BACKUP)
+            import shutil
+            shutil.move(p, os.path.join(TEXT_BACKUP, os.path.basename(p)))
+            n += 1
+        except (IOError, OSError) as e:
+            log("carte texte %s non déplacée : %s" % (p, e))
+            continue
+        if p in added:
+            added.remove(p)
+    texts.clear()
+    return n
+
+
 def latest_release(style, kind="srp"):
     """Version du jour et adresse de l'archive 220x132 du style choisi.
     kind « srp » (logos par référence, 25 Mo) ou « utf8snp » (logos par nom, 43 Mo, 1.0.3)."""
@@ -576,7 +636,7 @@ class Writer(object):
                 self.dest = self.dirs[nxt]
 
 
-def update(folder=None, style="clair", text_fallback=True, e2=E2, progress=None, stop=None):
+def update(folder=None, style="clair", text_fallback=False, e2=E2, progress=None, stop=None):
     """Complète les picons manquants. Retourne un résumé (dict).
 
     progress(texte, fraction) est appelé régulièrement ; stop() -> True arrête proprement.
@@ -602,7 +662,7 @@ def update(folder=None, style="clair", text_fallback=True, e2=E2, progress=None,
     missing = a["missing"]
     texts = text_files()
     res = {"before": len(missing), "upgraded": 0, "logos": 0, "text": 0, "dest": dest, "size": "%dx%d" % size,
-           "version": "", "left": [], "seconds": 0}
+           "version": "", "left": [], "seconds": 0, "tvlogos": 0, "text_removed": 0}
     if not missing:
         res["seconds"] = int(time.time() - t0)
         return res
@@ -696,6 +756,46 @@ def update(folder=None, style="clair", text_fallback=True, e2=E2, progress=None,
                 pull("utf8snp", rest, 0.5, 0.88)
 
         left = [c for c in missing if c["ref"] not in done]
+        if left:  # 1.0.4 : 3e source tv-logos, logo par logo
+            try:
+                say(u"Recherche dans tv-logos…", 0.89)
+                tidx = tvlogos_index()
+                want = {}
+                for ch in left:
+                    p = tidx.get(strict_key(ch["name"]))
+                    if p:
+                        want.setdefault(p, []).append(ch)
+                from PIL import Image
+                try:
+                    from urllib.parse import quote
+                except ImportError:
+                    from urllib import quote
+                for i, (p, chs) in enumerate(sorted(want.items())):
+                    say(u"tv-logos : %d / %d" % (i, len(want)), 0.89 + 0.05 * i / max(1, len(want)))
+                    try:
+                        img = fit(Image.open(io.BytesIO(http_get(TVLOGOS_RAW + quote(p.encode("utf-8"))))), size)
+                    except Exception as e:
+                        log("tv-logos %s illisible : %s" % (p, e))
+                        continue
+                    for ch in chs:
+                        name = file_name(ch["ref"]) + ".png"
+                        old = out.find(name)
+                        if old and old not in texts:
+                            continue
+                        if old:
+                            texts.discard(old)
+                            res["upgraded"] += 1
+                        added.append(out.save(img, name, old))
+                        res["logos"] += 1
+                        res["tvlogos"] += 1
+                        done.add(ch["ref"])
+            except Stop:
+                raise
+            except Exception as e:
+                log("tv-logos indisponible : %s" % e)
+            left = [c for c in missing if c["ref"] not in done]
+        if not text_fallback:
+            res["text_removed"] = drop_text(texts, added)
         if text_fallback and left:
             for i, ch in enumerate(left):
                 if i % 25 == 0:

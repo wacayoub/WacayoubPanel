@@ -18,13 +18,13 @@ from Screens.Screen import Screen
 
 from . import engine as E
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 SC = (getDesktop(0).size().width() or 1920) / 1920.0
 
 config.plugins.piconstool = ConfigSubsection()
 config.plugins.piconstool.style = ConfigSelection(default="clair", choices=[
     ("clair", u"Clair sur fond transparent"), ("sombre", u"Sombre sur fond transparent"), ("reflet", u"Sombre avec reflet")])
-config.plugins.piconstool.text = ConfigYesNo(default=True)
+config.plugins.piconstool.text = ConfigYesNo(default=False)  # 1.0.4 : plus de picons texte (option retirée de l'écran)
 config.plugins.piconstool.auto = ConfigSelection(default="non", choices=[
     ("non", u"Non"), ("7", u"Chaque semaine"), ("1", u"Chaque jour")])
 config.plugins.piconstool.folder = ConfigSelection(default="auto", choices=[("auto", u"Automatique")] + [
@@ -74,7 +74,7 @@ class Job(object):
                 pass
             try:
                 cls.result = E.update(folder(), config.plugins.piconstool.style.value,
-                                      config.plugins.piconstool.text.value,
+                                      False,
                                       progress=cls._progress, stop=lambda: cls.stop)
             except E.Stop:
                 cls.error = u"Arrêtée. Les picons déjà ajoutés restent (BLEU pour les retirer)."
@@ -99,8 +99,10 @@ def summary(res):
     t = u"%d logos ajoutés" % res["logos"]
     if res.get("upgraded"):
         t += u" (dont %d remplacent un picon texte)" % res["upgraded"]
-    if res["text"]:
-        t += u", %d picons texte" % res["text"]
+    if res.get("tvlogos"):
+        t += u", dont %d de tv-logos" % res["tvlogos"]
+    if res.get("text_removed"):
+        t += u", %d picons texte retirés (sauvegardés)" % res["text_removed"]
     if res["left"]:
         t += u", %d chaînes sans nom laissées" % len(res["left"])
     return t + u" — %d min %02d s." % (res["seconds"] // 60, res["seconds"] % 60)
@@ -161,7 +163,6 @@ class PiconsTool(ConfigListScreen, Screen):
         c = config.plugins.piconstool
         self["config"].list = [
             getConfigListEntry(u"Style des logos", c.style),
-            getConfigListEntry(u"Picon texte si aucun logo", c.text),
             getConfigListEntry(u"Mise à jour automatique", c.auto),
             getConfigListEntry(u"Dossier des picons", c.folder),
         ]
@@ -186,7 +187,7 @@ class PiconsTool(ConfigListScreen, Screen):
         have = a["total"] - len(a["missing"])
         txt = (u"Chaînes dans les bouquets : %d  (satellite %d · IPTV %d)\n"
                u"Avec picon : %d     Sans picon : %d  (satellite %d · IPTV %d)\n"
-               u"Picons texte en attente d'un vrai logo : %d\n"
+               u"Picons texte encore présents : %d (retirés à la prochaine mise à jour)\n"
                u"Dossier : %s   ·   dernière mise à jour : %s") % (
             a["total"], a["sat"], a["iptv"], have, len(a["missing"]), a["miss_sat"], a["miss_iptv"],
             len(E.text_files()), folder(), when)
